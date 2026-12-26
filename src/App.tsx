@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Volume2 } from 'lucide-react';
 import { audioEngine } from './audio/audioEngine';
 import { attachMidiListener } from './audio/midiController';
 import {
   C_MAJOR_SCALE_SEQUENCE,
   DRUM_TRACKS,
+  INTERVALS_STEPS,
   KEY_CODE_TO_NOTE,
-  NATURAL_PIANO_NOTES,
   PIANO_NOTES,
+  QUIZ_NATURAL_NOTES,
   STEP_COUNT,
-  THEORY_LESSONS,
+  TONES_SEMITONES_STEPS,
   createEmptyPattern,
   createInitialPattern,
   getStaffPosition,
@@ -24,6 +25,7 @@ import { DrumSequencer } from './components/DrumSequencer';
 import {
   MusicProfessor,
   type LessonState,
+  type MaestroMode,
   type QuizState,
 } from './components/MusicProfessor';
 import type { StaffNoteTone } from './components/MusicStaff';
@@ -38,7 +40,6 @@ const NOTE_BY_MIDI = new Map<number, PianoNote>(
 );
 
 const INITIAL_QUIZ: QuizState = {
-  active: false,
   targetNote: null,
   status: 'waiting',
   score: 0,
@@ -47,25 +48,23 @@ const INITIAL_QUIZ: QuizState = {
 };
 
 const INITIAL_LESSON: LessonState = {
-  lessonId: 'none',
+  lessonId: 'c-major-scale',
   stepIndex: 0,
   completed: false,
   feedbackText: '',
   feedbackTone: 'neutral',
-  matchedPair: [],
 };
 
-function pickRandomNaturalNote(excludeId?: string): PianoNote {
+function pickRandomQuizNote(excludeId?: string): PianoNote {
   const candidates = excludeId
-    ? NATURAL_PIANO_NOTES.filter((note) => note.id !== excludeId)
-    : NATURAL_PIANO_NOTES;
+    ? QUIZ_NATURAL_NOTES.filter((note) => note.id !== excludeId)
+    : QUIZ_NATURAL_NOTES;
   return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 function mapMidiToPianoNote(midi: number): PianoNote {
   const direct = NOTE_BY_MIDI.get(midi);
   if (direct) return direct;
-  // Fold MIDI notes outside C4–B5 cleanly into C4–B5 range
   const pitchClass = ((midi % 12) + 12) % 12;
   const clampedOctave = midi < 60 ? 4 : 5;
   const mappedMidi = (clampedOctave + 1) * 12 + pitchClass;
@@ -91,28 +90,31 @@ export default function App() {
   const [currentStep, setCurrentStep] = useState<number>(-1);
   const [bpm, setBpm] = useState<number>(120);
 
-  // Master mute
-  const [isMuted, setIsMuted] = useState<boolean>(false);
+  // Audio reset feedback
+  const [audioResetNotice, setAudioResetNotice] = useState<boolean>(false);
 
-  // Music Professor state
+  // Modo Maestro de Música state
+  const [maestroMode, setMaestroMode] = useState<MaestroMode>('staff');
   const [lastDisplayedNotes, setLastDisplayedNotes] = useState<PianoNote[]>([]);
   const [quiz, setQuiz] = useState<QuizState>(INITIAL_QUIZ);
   const [lesson, setLesson] = useState<LessonState>(INITIAL_LESSON);
   const [feedbackNotes, setFeedbackNotes] = useState<Record<string, 'correct' | 'wrong'>>({});
   const [midiCount, setMidiCount] = useState<number>(0);
 
-  // Mutable refs for real-time audio scheduling & keyboard callbacks
+  // Mutable refs for real-time audio scheduling & callbacks
   const waveformRef = useRef<WaveformType>(waveform);
   const attackRef = useRef<number>(attack);
   const releaseRef = useRef<number>(release);
   const patternRef = useRef<DrumPattern>(pattern);
   const bpmRef = useRef<number>(bpm);
   const activeNotesRef = useRef<Set<string>>(activeNotes);
+  const maestroModeRef = useRef<MaestroMode>(maestroMode);
   const quizRef = useRef<QuizState>(quiz);
   const lessonRef = useRef<LessonState>(lesson);
-  const lastPressedNoteRef = useRef<{ note: PianoNote; time: number } | null>(null);
+
   const quizTimerRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
+  const audioResetTimerRef = useRef<number | null>(null);
 
   const nextNoteTimeRef = useRef<number>(0);
   const currentStepRef = useRef<number>(0);
@@ -123,6 +125,10 @@ export default function App() {
   useEffect(() => {
     activeNotesRef.current = activeNotes;
   }, [activeNotes]);
+
+  useEffect(() => {
+    maestroModeRef.current = maestroMode;
+  }, [maestroMode]);
 
   useEffect(() => {
     quizRef.current = quiz;
@@ -152,33 +158,41 @@ export default function App() {
     bpmRef.current = bpm;
   }, [bpm]);
 
-  const flashKeyFeedback = useCallback((noteId: string, state: 'correct' | 'wrong', durationMs = 700) => {
-    if (feedbackTimerRef.current !== null) {
-      window.clearTimeout(feedbackTimerRef.current);
-    }
-    setFeedbackNotes({ [noteId]: state });
-    feedbackTimerRef.current = window.setTimeout(() => {
-      setFeedbackNotes({});
-      feedbackTimerRef.current = null;
-    }, durationMs);
-  }, []);
+  const flashKeyFeedback = useCallback(
+    (noteMap: Record<string, 'correct' | 'wrong'>, durationMs = 700) => {
+      if (feedbackTimerRef.current !== null) {
+        window.clearTimeout(feedbackTimerRef.current);
+      }
+      setFeedbackNotes(noteMap);
+      feedbackTimerRef.current = window.setTimeout(() => {
+        setFeedbackNotes({});
+        feedbackTimerRef.current = null;
+      }, durationMs);
+    },
+    []
+  );
 
-  const evaluateProfessorOnNoteOn = useCallback(
+  const evaluateMaestroOnNoteOn = useCallback(
     (note: PianoNote, nextActiveIds: Set<string>) => {
-      const currentQuiz = quizRef.current;
+      const mode = maestroModeRef.current;
 
-      // 1. Quiz Mode ("Practicar Lectura")
-      if (currentQuiz.active && currentQuiz.targetNote && currentQuiz.status !== 'correct') {
+      // Mode 2: Entrenador de Lectura (Quiz Do4 – Sol5)
+      if (mode === 'quiz') {
+        const currentQuiz = quizRef.current;
+        if (!currentQuiz.targetNote || currentQuiz.status === 'correct') return;
+
         const target = currentQuiz.targetNote;
         if (note.id === target.id) {
-          const targetInfo = getStaffPosition(target);
-          flashKeyFeedback(note.id, 'correct', 850);
+          const info = getStaffPosition(target);
+          flashKeyFeedback({ [note.id]: 'correct' }, 950);
+          audioEngine.playSuccessChord();
+
           setQuiz((prev) => ({
             ...prev,
             status: 'correct',
             score: prev.score + 1,
             streak: prev.streak + 1,
-            feedbackText: `¡Correcto! Era ${targetInfo.bilingualLabel}.`,
+            feedbackText: `¡Correcto! Era ${info.bilingualLabel}.`,
           }));
 
           if (quizTimerRef.current !== null) {
@@ -186,19 +200,19 @@ export default function App() {
           }
           quizTimerRef.current = window.setTimeout(() => {
             setQuiz((prev) => {
-              if (!prev.active) return prev;
+              if (maestroModeRef.current !== 'quiz') return prev;
               return {
                 ...prev,
-                targetNote: pickRandomNaturalNote(target.id),
+                targetNote: pickRandomQuizNote(target.id),
                 status: 'waiting',
                 feedbackText: '',
               };
             });
             quizTimerRef.current = null;
-          }, 950);
+          }, 1150);
         } else {
           const hint = getStaffPosition(target).positionHint;
-          flashKeyFeedback(note.id, 'wrong', 1200);
+          flashKeyFeedback({ [note.id]: 'wrong' }, 1100);
           setQuiz((prev) => ({
             ...prev,
             status: 'wrong',
@@ -209,136 +223,116 @@ export default function App() {
         return;
       }
 
-      // 2. Theory Lessons ("Retos de Teoría")
-      const currentLesson = lessonRef.current;
-      if (currentLesson.lessonId === 'none' || currentLesson.completed) {
-        lastPressedNoteRef.current = { note, time: Date.now() };
-        return;
-      }
+      // Mode 3: Lecciones Guiadas Paso a Paso
+      if (mode === 'lessons') {
+        const currentLesson = lessonRef.current;
+        if (currentLesson.completed) return;
 
-      const now = Date.now();
-      const prevPress = lastPressedNoteRef.current;
-      const isRecentPair = prevPress && now - prevPress.time <= 3000 && prevPress.note.id !== note.id;
-
-      if (currentLesson.lessonId === 'tones-semitones') {
-        if (isRecentPair && prevPress) {
-          const distance = Math.abs(note.midi - prevPress.note.midi);
-          if (currentLesson.stepIndex === 0) {
-            if (distance === 1) {
-              flashKeyFeedback(note.id, 'correct', 800);
+        if (currentLesson.lessonId === 'c-major-scale') {
+          const expectedId = C_MAJOR_SCALE_SEQUENCE[currentLesson.stepIndex];
+          if (note.id === expectedId) {
+            flashKeyFeedback({ [note.id]: 'correct' }, 550);
+            const nextIdx = currentLesson.stepIndex + 1;
+            if (nextIdx >= C_MAJOR_SCALE_SEQUENCE.length) {
+              audioEngine.playSuccessChord();
               setLesson((prev) => ({
                 ...prev,
-                stepIndex: 1,
-                feedbackTone: 'success',
-                feedbackText: `¡Bien hecho! ${prevPress.note.spanishName} y ${note.spanishName} forman un semitono.`,
-                matchedPair: [prevPress.note.id, note.id],
-              }));
-            } else {
-              setLesson((prev) => ({
-                ...prev,
-                feedbackTone: 'hint',
-                feedbackText: `Entre ${prevPress.note.spanishName} y ${note.spanishName} hay ${distance} semitonos. Busca dos teclas contiguas (1 semitono).`,
-              }));
-            }
-          } else if (currentLesson.stepIndex === 1) {
-            if (distance === 2) {
-              flashKeyFeedback(note.id, 'correct', 900);
-              setLesson((prev) => ({
-                ...prev,
+                stepIndex: nextIdx,
                 completed: true,
                 feedbackTone: 'success',
-                feedbackText: `¡Correcto! ${prevPress.note.spanishName} y ${note.spanishName} forman un tono completo.`,
-                matchedPair: [prevPress.note.id, note.id],
+                feedbackText: '¡Excelente! Completaste la escala de Do Mayor de Do4 a Do5.',
+              }));
+            } else {
+              const nextNote = NOTE_BY_ID.get(C_MAJOR_SCALE_SEQUENCE[nextIdx]);
+              setLesson((prev) => ({
+                ...prev,
+                stepIndex: nextIdx,
+                feedbackTone: 'success',
+                feedbackText: `¡Bien! Ahora presiona ${nextNote?.spanishName ?? ''}.`,
+              }));
+            }
+          } else {
+            flashKeyFeedback({ [note.id]: 'wrong' }, 500);
+            const expectedNote = NOTE_BY_ID.get(expectedId);
+            setLesson((prev) => ({
+              ...prev,
+              feedbackTone: 'hint',
+              feedbackText: `Busca la tecla dorada: ${expectedNote?.spanishName ?? expectedId} (tecla ${expectedNote?.keyLabel ?? ''}).`,
+            }));
+          }
+          return;
+        }
+
+        if (
+          currentLesson.lessonId === 'tones-semitones' ||
+          currentLesson.lessonId === 'basic-intervals'
+        ) {
+          const steps =
+            currentLesson.lessonId === 'tones-semitones'
+              ? TONES_SEMITONES_STEPS
+              : INTERVALS_STEPS;
+          const step = steps[currentLesson.stepIndex];
+          if (!step) return;
+
+          if (note.id === step.noteId) {
+            flashKeyFeedback({ [note.id]: 'correct' }, 650);
+            const nextIdx = currentLesson.stepIndex + 1;
+            if (nextIdx >= steps.length) {
+              audioEngine.playSuccessChord();
+              setLesson((prev) => ({
+                ...prev,
+                stepIndex: nextIdx,
+                completed: true,
+                feedbackTone: 'success',
+                feedbackText: step.successNote,
               }));
             } else {
               setLesson((prev) => ({
                 ...prev,
-                feedbackTone: 'hint',
-                feedbackText: `Entre ${prevPress.note.spanishName} y ${note.spanishName} hay ${distance} semitono(s). Deja 1 tecla intermedia (2 semitonos).`,
+                stepIndex: nextIdx,
+                feedbackTone: 'success',
+                feedbackText: step.successNote,
               }));
             }
-          }
-        }
-      } else if (currentLesson.lessonId === 'basic-intervals') {
-        const pairIds = new Set<string>(nextActiveIds);
-        if (isRecentPair && prevPress) {
-          pairIds.add(prevPress.note.id);
-        }
-
-        if (currentLesson.stepIndex === 0) {
-          if (pairIds.has('C4') && pairIds.has('E4')) {
-            flashKeyFeedback('E4', 'correct', 850);
-            setLesson((prev) => ({
-              ...prev,
-              stepIndex: 1,
-              feedbackTone: 'success',
-              feedbackText: '¡Excelente! Do4 y Mi4 forman una Tercera Mayor (4 semitonos).',
-              matchedPair: ['C4', 'E4'],
-            }));
-          }
-        } else if (currentLesson.stepIndex === 1) {
-          if (pairIds.has('C4') && pairIds.has('G4')) {
-            flashKeyFeedback('G4', 'correct', 950);
-            setLesson((prev) => ({
-              ...prev,
-              completed: true,
-              feedbackTone: 'success',
-              feedbackText: '¡Perfecto! Do4 y Sol4 forman una Quinta Justa (7 semitonos).',
-              matchedPair: ['C4', 'G4'],
-            }));
-          }
-        }
-      } else if (currentLesson.lessonId === 'c-major-scale') {
-        const expectedId = C_MAJOR_SCALE_SEQUENCE[currentLesson.stepIndex];
-        if (note.id === expectedId) {
-          flashKeyFeedback(note.id, 'correct', 550);
-          const nextIdx = currentLesson.stepIndex + 1;
-          if (nextIdx >= C_MAJOR_SCALE_SEQUENCE.length) {
-            setLesson((prev) => ({
-              ...prev,
-              stepIndex: nextIdx,
-              completed: true,
-              feedbackTone: 'success',
-              feedbackText: '¡Increíble! Completaste toda la escala de Do Mayor.',
-            }));
           } else {
+            flashKeyFeedback({ [note.id]: 'wrong' }, 500);
+            const expectedNote = NOTE_BY_ID.get(step.noteId);
             setLesson((prev) => ({
               ...prev,
-              stepIndex: nextIdx,
-              feedbackTone: 'success',
-              feedbackText: `¡Bien! Sigue con ${NOTE_BY_ID.get(C_MAJOR_SCALE_SEQUENCE[nextIdx])?.spanishName ?? ''}.`,
+              feedbackTone: 'hint',
+              feedbackText: `Toca la tecla dorada: ${step.label} (tecla ${expectedNote?.keyLabel ?? ''}).`,
             }));
           }
-        } else {
-          flashKeyFeedback(note.id, 'wrong', 550);
-          const expectedNote = NOTE_BY_ID.get(expectedId);
-          setLesson((prev) => ({
-            ...prev,
-            feedbackTone: 'hint',
-            feedbackText: `Ahora toca ${expectedNote?.spanishName ?? expectedId} (tecla iluminada en dorado).`,
-          }));
+          return;
         }
-      } else if (currentLesson.lessonId === 'first-chord') {
-        const hasDo = nextActiveIds.has('C4') || nextActiveIds.has('C5');
-        const hasMi = nextActiveIds.has('E4') || nextActiveIds.has('E5');
-        const hasSol = nextActiveIds.has('G4') || nextActiveIds.has('G5');
 
-        if (hasDo && hasMi && hasSol) {
-          if (feedbackTimerRef.current !== null) {
-            window.clearTimeout(feedbackTimerRef.current);
+        if (currentLesson.lessonId === 'first-chord') {
+          const hasDo = nextActiveIds.has('C4') || nextActiveIds.has('C5');
+          const hasMi = nextActiveIds.has('E4') || nextActiveIds.has('E5');
+          const hasSol = nextActiveIds.has('G4') || nextActiveIds.has('G5');
+
+          if (hasDo && hasMi && hasSol) {
+            audioEngine.playSuccessChord();
+            flashKeyFeedback(
+              {
+                C4: 'correct',
+                E4: 'correct',
+                G4: 'correct',
+                C5: 'correct',
+                E5: 'correct',
+                G5: 'correct',
+              },
+              1400
+            );
+            setLesson((prev) => ({
+              ...prev,
+              completed: true,
+              feedbackTone: 'success',
+              feedbackText: '¡Celebración! Formaste tu primer acorde de Do Mayor (Do · Mi · Sol) al mismo tiempo.',
+            }));
           }
-          setFeedbackNotes({ C4: 'correct', E4: 'correct', G4: 'correct', C5: 'correct', E5: 'correct', G5: 'correct' });
-          feedbackTimerRef.current = window.setTimeout(() => setFeedbackNotes({}), 1200);
-          setLesson((prev) => ({
-            ...prev,
-            completed: true,
-            feedbackTone: 'success',
-            feedbackText: '¡Logrado! Formaste el acorde de Do Mayor (Do · Mi · Sol) al mismo tiempo.',
-          }));
         }
       }
-
-      lastPressedNoteRef.current = { note, time: now };
     },
     [flashKeyFeedback]
   );
@@ -362,9 +356,9 @@ export default function App() {
         .filter((n): n is PianoNote => Boolean(n));
       setLastDisplayedNotes(chordNotes);
 
-      evaluateProfessorOnNoteOn(note, nextSet);
+      evaluateMaestroOnNoteOn(note, nextSet);
     },
-    [evaluateProfessorOnNoteOn]
+    [evaluateMaestroOnNoteOn]
   );
 
   const handleNoteStop = useCallback((note: PianoNote) => {
@@ -376,27 +370,36 @@ export default function App() {
     setActiveNotes(nextSet);
   }, []);
 
-  // Music Professor control handlers
-  const handleToggleQuiz = useCallback(() => {
+  // Top "Reiniciar Audio" button handler
+  const handleResetAudio = useCallback(() => {
+    void audioEngine.resetAudio();
+    setAudioResetNotice(true);
+    if (audioResetTimerRef.current !== null) {
+      window.clearTimeout(audioResetTimerRef.current);
+    }
+    audioResetTimerRef.current = window.setTimeout(() => {
+      setAudioResetNotice(false);
+      audioResetTimerRef.current = null;
+    }, 1800);
+  }, []);
+
+  // Maestro tabs & lesson controls
+  const handleMaestroModeChange = useCallback((nextMode: MaestroMode) => {
     if (quizTimerRef.current !== null) {
       window.clearTimeout(quizTimerRef.current);
       quizTimerRef.current = null;
     }
     setFeedbackNotes({});
-    setQuiz((prev) => {
-      if (prev.active) {
-        return INITIAL_QUIZ;
-      }
-      setLesson(INITIAL_LESSON);
-      return {
-        active: true,
-        targetNote: pickRandomNaturalNote(),
+    setMaestroMode(nextMode);
+
+    if (nextMode === 'quiz') {
+      setQuiz((prev) => ({
+        ...prev,
+        targetNote: prev.targetNote ?? pickRandomQuizNote(),
         status: 'waiting',
-        score: 0,
-        streak: 0,
         feedbackText: '',
-      };
-    });
+      }));
+    }
   }, []);
 
   const handleSkipQuizNote = useCallback(() => {
@@ -407,59 +410,50 @@ export default function App() {
     setFeedbackNotes({});
     setQuiz((prev) => ({
       ...prev,
-      targetNote: pickRandomNaturalNote(prev.targetNote?.id),
+      targetNote: pickRandomQuizNote(prev.targetNote?.id),
       status: 'waiting',
       feedbackText: '',
     }));
   }, []);
 
   const handleSelectLesson = useCallback((lessonId: TheoryLessonId) => {
-    if (quizTimerRef.current !== null) {
-      window.clearTimeout(quizTimerRef.current);
-      quizTimerRef.current = null;
-    }
     setFeedbackNotes({});
-    setQuiz(INITIAL_QUIZ);
-    lastPressedNoteRef.current = null;
     setLesson({
       lessonId,
       stepIndex: 0,
       completed: false,
       feedbackText: '',
       feedbackTone: 'neutral',
-      matchedPair: [],
     });
   }, []);
 
   const handleResetLesson = useCallback(() => {
     setFeedbackNotes({});
-    lastPressedNoteRef.current = null;
     setLesson((prev) => ({
       ...prev,
       stepIndex: 0,
       completed: false,
       feedbackText: '',
       feedbackTone: 'neutral',
-      matchedPair: [],
     }));
   }, []);
 
   const handleNextLesson = useCallback(() => {
     const order: TheoryLessonId[] = [
+      'c-major-scale',
       'tones-semitones',
       'basic-intervals',
-      'c-major-scale',
       'first-chord',
     ];
     const currentIdx = order.indexOf(lessonRef.current.lessonId);
     const nextId =
       currentIdx >= 0 && currentIdx < order.length - 1
         ? order[currentIdx + 1]
-        : 'tones-semitones';
+        : 'c-major-scale';
     handleSelectLesson(nextId);
   }, [handleSelectLesson]);
 
-  // Keep MIDI listener cleanly attached if browser supports Web MIDI API
+  // Web MIDI listener
   useEffect(() => {
     return attachMidiListener({
       onNoteOn: (midi) => {
@@ -477,24 +471,16 @@ export default function App() {
     });
   }, [handleNoteStart, handleNoteStop]);
 
-  // Cleanup professor timers on unmount
+  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       if (quizTimerRef.current !== null) window.clearTimeout(quizTimerRef.current);
       if (feedbackTimerRef.current !== null) window.clearTimeout(feedbackTimerRef.current);
+      if (audioResetTimerRef.current !== null) window.clearTimeout(audioResetTimerRef.current);
     };
   }, []);
 
-  // Mute toggle
-  const handleToggleMute = useCallback(() => {
-    setIsMuted((prev) => {
-      const next = !prev;
-      audioEngine.setMuted(next);
-      return next;
-    });
-  }, []);
-
-  // Sequencer step handlers
+  // Sequencer handlers
   const handleToggleStep = useCallback((track: DrumTrackId, stepIndex: number) => {
     setPattern((prev) => {
       const row = [...prev[track]];
@@ -564,7 +550,6 @@ export default function App() {
         }
       }
 
-      // Sync visual playhead tightly with Web Audio clock
       const delayMs = Math.max(0, (time - audioEngine.getCurrentTime()) * 1000);
       const uiTimer = window.setTimeout(() => {
         setCurrentStep(stepIndex);
@@ -578,7 +563,7 @@ export default function App() {
       while (nextNoteTimeRef.current < now + SCHEDULE_AHEAD_SECONDS) {
         scheduleStep(currentStepRef.current, nextNoteTimeRef.current);
         const secondsPerBeat = 60.0 / bpmRef.current;
-        const secondsPerStep = secondsPerBeat * 0.25; // 16th note
+        const secondsPerStep = secondsPerBeat * 0.25;
         nextNoteTimeRef.current += secondsPerStep;
         currentStepRef.current = (currentStepRef.current + 1) % STEP_COUNT;
       }
@@ -599,7 +584,7 @@ export default function App() {
     };
   }, [isPlaying]);
 
-  // Computer keyboard playback (Z-M, Q-U, plus Space for Play/Stop)
+  // Computer keyboard playback (Z–M, Q–U, plus Space for Play/Stop)
   useEffect(() => {
     const isEditableElement = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
@@ -647,6 +632,7 @@ export default function App() {
     const onWindowBlur = () => {
       pressedKeyCodesRef.current.clear();
       audioEngine.releaseAllNotes(releaseRef.current);
+      activeNotesRef.current = new Set();
       setActiveNotes(new Set());
     };
 
@@ -661,20 +647,21 @@ export default function App() {
     };
   }, [handleNoteStart, handleNoteStop, handleTogglePlay]);
 
-  // Compute piano guidance notes and live staff props
+  // Compute gold guidance keys for Quiz hints & Lessons
   const guidedNotes = new Set<string>();
-  if (!quiz.active && !lesson.completed) {
-    if (lesson.lessonId === 'basic-intervals') {
-      if (lesson.stepIndex === 0) {
-        guidedNotes.add('C4');
-        guidedNotes.add('E4');
-      } else if (lesson.stepIndex === 1) {
-        guidedNotes.add('C4');
-        guidedNotes.add('G4');
-      }
-    } else if (lesson.lessonId === 'c-major-scale') {
+  if (maestroMode === 'quiz' && quiz.status === 'wrong' && quiz.targetNote) {
+    // Visual hint: illuminate the target key in gold after a wrong attempt
+    guidedNotes.add(quiz.targetNote.id);
+  } else if (maestroMode === 'lessons' && !lesson.completed) {
+    if (lesson.lessonId === 'c-major-scale') {
       const targetId = C_MAJOR_SCALE_SEQUENCE[lesson.stepIndex];
       if (targetId) guidedNotes.add(targetId);
+    } else if (lesson.lessonId === 'tones-semitones') {
+      const step = TONES_SEMITONES_STEPS[lesson.stepIndex];
+      if (step) guidedNotes.add(step.noteId);
+    } else if (lesson.lessonId === 'basic-intervals') {
+      const step = INTERVALS_STEPS[lesson.stepIndex];
+      if (step) guidedNotes.add(step.noteId);
     } else if (lesson.lessonId === 'first-chord') {
       guidedNotes.add('C4');
       guidedNotes.add('E4');
@@ -684,7 +671,7 @@ export default function App() {
 
   let staffNotes: PianoNote[] = lastDisplayedNotes;
   let staffTone: StaffNoteTone = 'live';
-  if (quiz.active && quiz.targetNote) {
+  if (maestroMode === 'quiz' && quiz.targetNote) {
     staffNotes = [quiz.targetNote];
     staffTone =
       quiz.status === 'correct'
@@ -692,7 +679,7 @@ export default function App() {
         : quiz.status === 'wrong'
           ? 'wrong'
           : 'target';
-  } else if (lesson.lessonId !== 'none' && lesson.completed && lastDisplayedNotes.length > 0) {
+  } else if (maestroMode === 'lessons' && lesson.completed && lastDisplayedNotes.length > 0) {
     staffTone = 'correct';
   }
 
@@ -719,10 +706,10 @@ export default function App() {
               Teclado
             </a>
             <a
-              href="#profesor"
+              href="#maestro"
               className="hover:text-cyan-300 transition-colors whitespace-nowrap shrink-0"
             >
-              Profesor
+              Maestro
             </a>
             <a
               href="#sintesis"
@@ -740,25 +727,18 @@ export default function App() {
 
           <button
             type="button"
-            onClick={handleToggleMute}
-            aria-pressed={isMuted}
-            className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${
-              isMuted
-                ? 'bg-rose-500/10 border-rose-500/50 text-rose-200 hover:bg-rose-500/20'
-                : 'bg-[#121824] border-slate-700/80 text-slate-200 hover:border-cyan-500/60 hover:text-cyan-200'
+            onClick={handleResetAudio}
+            className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${
+              audioResetNotice
+                ? 'bg-emerald-500/15 border-emerald-400/70 text-emerald-200 shadow-[0_0_14px_rgba(52,211,153,0.28)]'
+                : 'bg-[#121824] border-slate-700/80 text-slate-100 hover:border-cyan-400/70 hover:text-cyan-200'
             }`}
           >
-            {isMuted ? (
-              <>
-                <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Silenciado</span>
-              </>
-            ) : (
-              <>
-                <Volume2 className="w-3.5 h-3.5 text-cyan-400" aria-hidden="true" />
-                <span>Audio activo</span>
-              </>
-            )}
+            <Volume2
+              className={`w-3.5 h-3.5 ${audioResetNotice ? 'text-emerald-300' : 'text-cyan-400'}`}
+              aria-hidden="true"
+            />
+            <span>{audioResetNotice ? 'Audio activo' : 'Reiniciar Audio'}</span>
           </button>
         </div>
       </header>
@@ -776,13 +756,14 @@ export default function App() {
         />
 
         <MusicProfessor
+          mode={maestroMode}
+          onModeChange={handleMaestroModeChange}
           staffNotes={staffNotes}
           staffTone={staffTone}
           quiz={quiz}
           lesson={lesson}
           activeNotes={activeNotes}
           midiCount={midiCount}
-          onToggleQuiz={handleToggleQuiz}
           onSkipQuizNote={handleSkipQuizNote}
           onSelectLesson={handleSelectLesson}
           onResetLesson={handleResetLesson}

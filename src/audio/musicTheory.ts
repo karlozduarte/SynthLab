@@ -312,6 +312,7 @@ export interface StaffPosition {
   hasSharp: boolean;
   ledgerLines: number[]; // diatonic steps where ledger lines must be drawn
   bilingualLabel: string; // e.g., "Do4 / C4"
+  mnemonic: string; // Short Spanish mnemonic rule shown under live staff
   positionHint: string; // Spanish pedagogical hint for quiz mode
 }
 
@@ -330,6 +331,23 @@ const NATURAL_POSITION_DESCRIPTIONS: Record<number, string> = {
   9: 'justo encima de la quinta línea',
   10: 'en la primera línea adicional superior',
   11: 'encima de la línea adicional superior',
+};
+
+const NATURAL_MNEMONICS: Record<number, string> = {
+  [-2]: 'Primera línea adicional inferior, el famoso Do central',
+  [-1]: 'Debajo de la primera línea, justo antes de Mi',
+  0: 'Primera línea del pentagrama (Mi · Sol · Si · Re · Fa)',
+  1: 'Primer espacio del pentagrama (Fa · La · Do · Mi)',
+  2: 'Segunda línea, donde nace la clave de Sol',
+  3: 'Segundo espacio, la nota de afinación (440 Hz)',
+  4: 'Tercera línea, exactamente el centro del pentagrama',
+  5: 'Tercer espacio, un Do una octava más aguda',
+  6: 'Cuarta línea del pentagrama',
+  7: 'Cuarto espacio, la parte más alta de Fa · La · Do · Mi',
+  8: 'Quinta línea, la línea superior del pentagrama',
+  9: 'Encima de la quinta línea, el Sol agudo',
+  10: 'Primera línea adicional superior',
+  11: 'Sobre la primera línea adicional superior',
 };
 
 export function getStaffPosition(note: PianoNote): StaffPosition {
@@ -353,15 +371,20 @@ export function getStaffPosition(note: PianoNote): StaffPosition {
   const baseSpanish = note.shortName.replace('#', '');
   const description =
     NATURAL_POSITION_DESCRIPTIONS[diatonicStep] ?? 'en el pentagrama';
+  const baseMnemonic =
+    NATURAL_MNEMONICS[diatonicStep] ?? 'Nota dentro del rango del teclado';
 
   return {
     diatonicStep,
     hasSharp: note.isBlack,
     ledgerLines,
     bilingualLabel: `${note.spanishName} / ${note.id}`,
+    mnemonic: note.isBlack
+      ? `Misma posición que ${baseSpanish}${note.octave}, elevada medio tono (♯)`
+      : baseMnemonic,
     positionHint: note.isBlack
-      ? `Esa nota lleva sostenido y está ${description}, es un ${baseSpanish} sostenido (${note.spanishName}).`
-      : `Esa nota está ${description}, es un ${baseSpanish} (${note.spanishName}).`,
+      ? `Esa nota lleva sostenido y está ${description}. Busca la tecla ${note.keyLabel} (${note.spanishName}).`
+      : `Esa nota está ${description}, es un ${baseSpanish}. Busca la tecla ${note.keyLabel} (${note.spanishName}).`,
   };
 }
 
@@ -369,11 +392,15 @@ export const NATURAL_PIANO_NOTES: PianoNote[] = PIANO_NOTES.filter(
   (note) => !note.isBlack
 );
 
+// Quiz range strictly between Do4 (MIDI 60) and Sol5 (MIDI 79), natural notes
+export const QUIZ_NATURAL_NOTES: PianoNote[] = NATURAL_PIANO_NOTES.filter(
+  (note) => note.midi >= 60 && note.midi <= 79
+);
+
 export type TheoryLessonId =
-  | 'none'
+  | 'c-major-scale'
   | 'tones-semitones'
   | 'basic-intervals'
-  | 'c-major-scale'
   | 'first-chord';
 
 export interface TheoryLessonMeta {
@@ -385,36 +412,101 @@ export interface TheoryLessonMeta {
 
 export const THEORY_LESSONS: TheoryLessonMeta[] = [
   {
-    id: 'none',
-    shortTitle: 'Elegir lección...',
-    title: 'Sin reto activo',
-    description: 'Explora el pentagrama libremente o elige una lección guiada.',
+    id: 'c-major-scale',
+    shortTitle: 'Lección 1: Do Central y Escala',
+    title: 'Lección 1: Do Central y escala de Do Mayor',
+    description: 'Ubica el Do4 y recorre nota por nota hasta Do5.',
   },
   {
     id: 'tones-semitones',
-    shortTitle: 'Lección 1: Tonos y Semitonos',
-    title: 'Lección 1: Tonos y Semitonos',
-    description: 'Reconoce distancias de 1 semitono (contiguas) y 1 tono (2 semitonos).',
+    shortTitle: 'Lección 2: Tonos y Semitonos',
+    title: 'Lección 2: Tonos y Semitonos',
+    description: 'Diferencia teclas contiguas (semitono) y con una negra en medio (tono).',
   },
   {
     id: 'basic-intervals',
-    shortTitle: 'Lección 2: Intervalos básicos',
-    title: 'Lección 2: Intervalos básicos',
-    description: 'Construye una Tercera Mayor y una Quinta Justa desde Do4.',
-  },
-  {
-    id: 'c-major-scale',
-    shortTitle: 'Lección 3: Escala de Do Mayor',
-    title: 'Lección 3: Escala de Do Mayor',
-    description: 'Toca la escala de Do4 a Do5 siguiendo las teclas iluminadas.',
+    shortTitle: 'Lección 3: Intervalos',
+    title: 'Lección 3: Intervalos',
+    description: 'Toca una Tercera Mayor y una Quinta Justa escuchando su carácter.',
   },
   {
     id: 'first-chord',
     shortTitle: 'Lección 4: Tu primer acorde',
-    title: 'Lección 4: Tu primer acorde',
-    description: 'Mantén presionadas Do, Mi y Sol al mismo tiempo.',
+    title: 'Lección 4: Tu primer acorde (Do Mayor)',
+    description: 'Presiona Do, Mi y Sol al mismo tiempo.',
   },
 ];
 
 export const C_MAJOR_SCALE_SEQUENCE = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'];
+
+export interface GuidedStepDef {
+  noteId: string;
+  label: string;
+  prompt: string;
+  detail: string;
+  successNote: string;
+}
+
+export const TONES_SEMITONES_STEPS: GuidedStepDef[] = [
+  {
+    noteId: 'E4',
+    label: 'Mi4',
+    prompt: 'Semitono · Paso 1: Toca Mi4 (tecla dorada).',
+    detail: 'Observa que junto a Mi4 no hay tecla negra a la derecha.',
+    successNote: 'Ahora toca Fa4, la tecla pegada a su derecha.',
+  },
+  {
+    noteId: 'F4',
+    label: 'Fa4',
+    prompt: 'Semitono · Paso 2: Toca Fa4 (tecla contigua).',
+    detail: 'Dos teclas sin ninguna intermedia siempre forman un semitono (1 paso).',
+    successNote: '¡Bien! Ahora probemos un tono completo desde Do4.',
+  },
+  {
+    noteId: 'C4',
+    label: 'Do4',
+    prompt: 'Tono completo · Paso 3: Toca Do4 (tecla dorada).',
+    detail: 'Fíjate en la tecla negra Do#4 que separa Do4 de Re4.',
+    successNote: 'Ahora salta a Re4 dejando esa negra en medio.',
+  },
+  {
+    noteId: 'D4',
+    label: 'Re4',
+    prompt: 'Tono completo · Paso 4: Toca Re4 (2 semitonos arriba).',
+    detail: 'Al haber una tecla negra en medio (Do#4), la distancia es un tono completo.',
+    successNote: '¡Completaste la diferencia entre semitono y tono!',
+  },
+];
+
+export const INTERVALS_STEPS: GuidedStepDef[] = [
+  {
+    noteId: 'C4',
+    label: 'Do4',
+    prompt: 'Tercera Mayor · Paso 1: Toca la nota base Do4.',
+    detail: 'Primero escucha el punto de partida antes de saltar.',
+    successNote: 'Ahora salta 4 semitonos hacia Mi4.',
+  },
+  {
+    noteId: 'E4',
+    label: 'Mi4',
+    prompt: 'Tercera Mayor · Paso 2: Toca Mi4 (4 semitonos).',
+    detail: 'La Tercera Mayor suena alegre, brillante y luminosa (base de acordes mayores).',
+    successNote: '¡Exacto! Ahora escucha la Quinta Justa desde Do4.',
+  },
+  {
+    noteId: 'C4',
+    label: 'Do4',
+    prompt: 'Quinta Justa · Paso 3: Toca de nuevo Do4.',
+    detail: 'Volvemos al centro tonal para medir el intervalo más estable.',
+    successNote: 'Ahora salta 7 semitonos hasta Sol4.',
+  },
+  {
+    noteId: 'G4',
+    label: 'Sol4',
+    prompt: 'Quinta Justa · Paso 4: Toca Sol4 (7 semitonos).',
+    detail: 'La Quinta Justa suena abierta, firme, poderosa y épica.',
+    successNote: '¡Dominaste la Tercera Mayor y la Quinta Justa!',
+  },
+];
+
 

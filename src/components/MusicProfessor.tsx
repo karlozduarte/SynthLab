@@ -1,15 +1,27 @@
 import React from 'react';
-import { BookOpen, CheckCircle2, RotateCcw, ArrowRight, XCircle, HelpCircle } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  GraduationCap,
+  HelpCircle,
+  Music,
+  RotateCcw,
+  XCircle,
+} from 'lucide-react';
 import {
   C_MAJOR_SCALE_SEQUENCE,
+  INTERVALS_STEPS,
   THEORY_LESSONS,
+  TONES_SEMITONES_STEPS,
   type PianoNote,
   type TheoryLessonId,
 } from '../audio/musicTheory';
 import { MusicStaff, type StaffNoteTone } from './MusicStaff';
 
+export type MaestroMode = 'staff' | 'quiz' | 'lessons';
+
 export interface QuizState {
-  active: boolean;
   targetNote: PianoNote | null;
   status: 'waiting' | 'correct' | 'wrong';
   score: number;
@@ -23,17 +35,17 @@ export interface LessonState {
   completed: boolean;
   feedbackText: string;
   feedbackTone: 'neutral' | 'success' | 'hint';
-  matchedPair: string[]; // For Lesson 1 / 2 display
 }
 
 interface MusicProfessorProps {
+  mode: MaestroMode;
+  onModeChange: (mode: MaestroMode) => void;
   staffNotes: PianoNote[];
   staffTone: StaffNoteTone;
   quiz: QuizState;
   lesson: LessonState;
   activeNotes: Set<string>;
   midiCount: number;
-  onToggleQuiz: () => void;
   onSkipQuizNote: () => void;
   onSelectLesson: (lessonId: TheoryLessonId) => void;
   onResetLesson: () => void;
@@ -48,13 +60,14 @@ const CHORD_TARGETS = [
 ];
 
 export const MusicProfessor: React.FC<MusicProfessorProps> = ({
+  mode,
+  onModeChange,
   staffNotes,
   staffTone,
   quiz,
   lesson,
   activeNotes,
   midiCount,
-  onToggleQuiz,
   onSkipQuizNote,
   onSelectLesson,
   onResetLesson,
@@ -63,93 +76,92 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
   const currentLessonMeta =
     THEORY_LESSONS.find((item) => item.id === lesson.lessonId) ?? THEORY_LESSONS[0];
 
-  const isQuizMode = quiz.active;
-  const isLessonMode = !isQuizMode && lesson.lessonId !== 'none';
-
-  const getLessonInstruction = (): { stepLabel: string; prompt: string } => {
+  const getLessonContent = (): {
+    stepLabel: string;
+    prompt: string;
+    detail?: string;
+  } => {
     switch (lesson.lessonId) {
-      case 'tones-semitones':
-        if (lesson.completed) {
-          return {
-            stepLabel: 'Lección completada',
-            prompt: '¡Excelente! Ya distingues un semitono (1 tecla) de un tono completo (2 teclas).',
-          };
-        }
-        return lesson.stepIndex === 0
-          ? {
-              stepLabel: 'Paso 1 de 2 · Semitono',
-              prompt:
-                'Toca dos notas contiguas sin tecla intermedia (ej. Do4 y Do#4, o Mi4 y Fa4).',
-            }
-          : {
-              stepLabel: 'Paso 2 de 2 · Tono completo',
-              prompt:
-                'Ahora toca dos notas separadas por un tono (2 semitonos, dejando 1 tecla en medio; ej. Do4 y Re4).',
-            };
-
-      case 'basic-intervals':
-        if (lesson.completed) {
-          return {
-            stepLabel: 'Lección completada',
-            prompt: '¡Muy bien! Has construido una Tercera Mayor y una Quinta Justa desde Do4.',
-          };
-        }
-        return lesson.stepIndex === 0
-          ? {
-              stepLabel: 'Paso 1 de 2 · Tercera Mayor',
-              prompt: 'Desde Do4, toca una Tercera Mayor: Do4 y Mi4 (juntas o seguidas).',
-            }
-          : {
-              stepLabel: 'Paso 2 de 2 · Quinta Justa',
-              prompt: 'Desde Do4, toca una Quinta Justa: Do4 y Sol4 (juntas o seguidas).',
-            };
-
       case 'c-major-scale':
         if (lesson.completed) {
           return {
-            stepLabel: 'Escala completada',
-            prompt: '¡Lo lograste! Recorriste completa la escala de Do Mayor de Do4 a Do5.',
+            stepLabel: 'Completada',
+            prompt: '¡Excelente! Ubicaste el Do Central y completaste toda la escala de Do Mayor.',
           };
         }
         return {
           stepLabel: `Nota ${lesson.stepIndex + 1} de ${C_MAJOR_SCALE_SEQUENCE.length}`,
-          prompt: `Toca la tecla iluminada en dorado: ${SCALE_LABELS[lesson.stepIndex]}.`,
+          prompt: `Toca la tecla dorada: ${SCALE_LABELS[lesson.stepIndex]}.`,
+          detail:
+            lesson.stepIndex === 0
+              ? 'El Do Central (Do4 / C4) está justo a la izquierda del grupo de dos teclas negras.'
+              : 'Avanzamos solo con teclas blancas: Tono · Tono · Semitono · Tono · Tono · Tono · Semitono.',
         };
+
+      case 'tones-semitones': {
+        if (lesson.completed) {
+          return {
+            stepLabel: 'Completada',
+            prompt:
+              '¡Excelente! Ya ves la diferencia entre dos teclas contiguas (semitono) y dos separadas por una negra (tono).',
+          };
+        }
+        const step = TONES_SEMITONES_STEPS[lesson.stepIndex] ?? TONES_SEMITONES_STEPS[0];
+        return {
+          stepLabel: `Paso ${lesson.stepIndex + 1} de ${TONES_SEMITONES_STEPS.length}`,
+          prompt: step.prompt,
+          detail: step.detail,
+        };
+      }
+
+      case 'basic-intervals': {
+        if (lesson.completed) {
+          return {
+            stepLabel: 'Completada',
+            prompt: '¡Muy bien! Tocaste y escuchaste una Tercera Mayor y una Quinta Justa desde Do4.',
+          };
+        }
+        const step = INTERVALS_STEPS[lesson.stepIndex] ?? INTERVALS_STEPS[0];
+        return {
+          stepLabel: `Paso ${lesson.stepIndex + 1} de ${INTERVALS_STEPS.length}`,
+          prompt: step.prompt,
+          detail: step.detail,
+        };
+      }
 
       case 'first-chord':
         if (lesson.completed) {
           return {
-            stepLabel: '¡Acorde logrado!',
+            stepLabel: '¡Logrado!',
             prompt: '¡Felicidades! Tocaste tu primer acorde de Do Mayor (Do · Mi · Sol) al mismo tiempo.',
+            detail: 'Suena estable, brillante y completo porque combina la fundamental, Tercera Mayor y Quinta Justa.',
           };
         }
         return {
           stepLabel: 'Acorde de Do Mayor',
-          prompt: 'Presiona Do, Mi y Sol al mismo tiempo en el piano (o en tu teclado MIDI).',
+          prompt: 'Presiona las 3 teclas doradas (Do4, Mi4 y Sol4) al mismo tiempo.',
+          detail: 'Puedes pulsarlas con el ratón, con las teclas Z · C · B de la PC o en tu teclado MIDI.',
         };
-
-      default:
-        return { stepLabel: '', prompt: '' };
     }
   };
 
-  const lessonInfo = getLessonInstruction();
+  const lessonInfo = getLessonContent();
 
   return (
     <section
-      id="profesor"
-      aria-label="Modo Profesor de Música"
+      id="maestro"
+      aria-label="Modo Maestro de Música"
       className="rounded-2xl bg-[#0d111a] border border-slate-800/90 p-4 sm:p-5"
     >
-      {/* Header Toolbar */}
+      {/* Header + 3 Tabs */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between mb-4">
         <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
           <h2 className="font-[var(--font-display)] text-lg font-semibold tracking-tight text-slate-100">
-            Modo Profesor de Música
+            Modo Maestro de Música
           </h2>
           <span className="text-slate-600" aria-hidden="true">·</span>
           <span className="text-xs text-slate-400">
-            Pentagrama en vivo, lectura y retos interactivos
+            Aprendizaje interactivo en tiempo real
           </span>
           {midiCount > 0 && (
             <>
@@ -161,263 +173,336 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          {/* Practicar Lectura Quiz Toggle Button */}
+        {/* 3 Practice Mode Tabs */}
+        <div
+          role="tablist"
+          aria-label="Modos de práctica del Maestro de Música"
+          className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 rounded-xl bg-[#070a10] border border-slate-800/90 self-start lg:self-auto"
+        >
           <button
             type="button"
-            onClick={onToggleQuiz}
-            aria-pressed={isQuizMode}
-            className={`inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${
-              isQuizMode
-                ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-[0_0_16px_rgba(251,191,36,0.35)] hover:bg-amber-300'
-                : 'bg-[#131a27] border-slate-700/80 text-slate-100 hover:border-cyan-500/60 hover:text-cyan-200'
+            role="tab"
+            aria-selected={mode === 'staff'}
+            onClick={() => onModeChange('staff')}
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+              mode === 'staff'
+                ? 'bg-cyan-500/18 text-cyan-200 border border-cyan-400/50 shadow-[0_0_12px_rgba(34,211,238,0.16)]'
+                : 'text-slate-400 border border-transparent hover:text-slate-100'
+            }`}
+          >
+            <Music className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Pentagrama en Vivo</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'quiz'}
+            onClick={() => onModeChange('quiz')}
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+              mode === 'quiz'
+                ? 'bg-amber-500/18 text-amber-200 border border-amber-400/50 shadow-[0_0_12px_rgba(251,191,36,0.16)]'
+                : 'text-slate-400 border border-transparent hover:text-slate-100'
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{isQuizMode ? 'Salir de Lectura' : 'Practicar Lectura'}</span>
+            <span>Entrenador de Lectura</span>
           </button>
 
-          {/* Retos de Teoría Selector */}
-          <div className="flex items-center gap-2 shrink-0">
-            <label
-              htmlFor="theory-lesson-select"
-              className="text-xs font-medium text-slate-400 whitespace-nowrap"
-            >
-              Retos de Teoría
-            </label>
-            <select
-              id="theory-lesson-select"
-              value={isQuizMode ? 'none' : lesson.lessonId}
-              onChange={(event) =>
-                onSelectLesson(event.target.value as TheoryLessonId)
-              }
-              className="h-9 rounded-lg bg-[#131a27] border border-slate-700/80 px-3 pr-8 text-xs font-medium text-slate-100 hover:border-cyan-500/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 transition-colors cursor-pointer"
-            >
-              {THEORY_LESSONS.map((item) => (
-                <option
-                  key={item.id}
-                  value={item.id}
-                  className="bg-[#0d111a] text-slate-100"
-                >
-                  {item.shortTitle}
-                </option>
-              ))}
-            </select>
-          </div>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'lessons'}
+            onClick={() => onModeChange('lessons')}
+            className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+              mode === 'lessons'
+                ? 'bg-emerald-500/18 text-emerald-200 border border-emerald-400/50 shadow-[0_0_12px_rgba(52,211,153,0.16)]'
+                : 'text-slate-400 border border-transparent hover:text-slate-100'
+            }`}
+          >
+            <GraduationCap className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Lecciones Guiadas</span>
+          </button>
         </div>
       </div>
 
-      {/* Main 2-Column Professor Workspace */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        {/* Left: Live Treble Clef Staff */}
-        <div className="lg:col-span-7 flex flex-col">
+      {/* Tab 1: Pentagrama en Vivo (Grande y limpio) */}
+      {mode === 'staff' && (
+        <div role="tabpanel" aria-label="Pentagrama en Vivo">
           <MusicStaff
             notes={staffNotes}
             tone={staffTone}
-            hideLabels={isQuizMode && quiz.status !== 'correct'}
-            emptyPrompt={
-              isQuizMode
-                ? 'Observa la nota en el pentagrama y tócala en el piano'
-                : 'Toca una tecla del piano o teclado MIDI'
-            }
+            showMnemonic
+            emptyPrompt="Toca una tecla en el piano virtual, teclado de la PC o MIDI"
           />
         </div>
+      )}
 
-        {/* Right: Coach Panel */}
-        <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-xl bg-[#101622] border border-slate-800/90 p-4">
-          {/* Free Exploration State */}
-          {!isQuizMode && !isLessonMode && (
-            <>
-              <div className="flex flex-col gap-2">
-                <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
-                  Asistente en vivo
-                </h3>
-                <p className="text-xs leading-relaxed text-slate-400">
-                  Cada tecla que presiones en el piano (o en un teclado MIDI conectado) aparecerá
-                  al instante como redonda en la clave de Sol con su nombre en español y cifrado americano.
-                </p>
-                <div className="mt-1 pt-3 border-t border-slate-800/80 grid grid-cols-1 gap-1.5 text-xs text-slate-300">
-                  <div>
-                    <span className="text-cyan-300 font-medium">Practicar Lectura:</span>{' '}
-                    <span className="text-slate-400">identifica notas al azar con pistas guiadas.</span>
-                  </div>
-                  <div>
-                    <span className="text-cyan-300 font-medium">Retos de Teoría:</span>{' '}
-                    <span className="text-slate-400">4 lecciones interactivas de intervalos, escala y acordes.</span>
-                  </div>
-                </div>
-              </div>
-              <div className="text-[11px] font-mono text-slate-500">
-                Rango activo: Do4 (C4) – Si5 (B5)
-              </div>
-            </>
-          )}
+      {/* Tab 2: Entrenador de Lectura (Quiz) */}
+      {mode === 'quiz' && (
+        <div
+          role="tabpanel"
+          aria-label="Entrenador de Lectura"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
+        >
+          <div className="lg:col-span-7 flex flex-col">
+            <MusicStaff
+              notes={staffNotes}
+              tone={staffTone}
+              hideLabels={quiz.status !== 'correct'}
+              emptyPrompt="Observa la nota entre Do4 y Sol5 y encuéntrala en el piano"
+            />
+          </div>
 
-          {/* Quiz Mode: Practicar Lectura */}
-          {isQuizMode && (
-            <>
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-amber-300">
-                    Entrenador de Lectura
-                  </span>
-                  <span className="font-mono tabular-nums text-xs text-slate-300">
-                    Aciertos: <strong className="text-emerald-300">{quiz.score}</strong>
-                    <span className="text-slate-600 mx-1.5">·</span>
-                    Racha: <strong className="text-cyan-300">{quiz.streak}</strong>
-                  </span>
-                </div>
-
-                {quiz.status === 'waiting' && (
-                  <div className="flex items-start gap-2.5 pt-1 text-xs leading-relaxed text-slate-300">
-                    <HelpCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>
-                      Encuentra en el piano la nota mostrada en el pentagrama.
-                    </span>
-                  </div>
-                )}
-
-                {quiz.status === 'correct' && (
-                  <div className="flex items-start gap-2.5 rounded-lg bg-emerald-500/12 border border-emerald-400/40 px-3 py-2.5 text-xs text-emerald-200">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{quiz.feedbackText}</span>
-                  </div>
-                )}
-
-                {quiz.status === 'wrong' && (
-                  <div className="flex items-start gap-2.5 rounded-lg bg-rose-500/12 border border-rose-400/40 px-3 py-2.5 text-xs leading-relaxed text-rose-200">
-                    <XCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{quiz.feedbackText}</span>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-                <span className="text-[11px] font-mono text-slate-500">
-                  Teclas naturales (Do–Si)
+          <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-xl bg-[#101622] border border-slate-800/90 p-4">
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-amber-300">
+                  Encuentra la nota (Do4 – Sol5)
                 </span>
-                <button
-                  type="button"
-                  onClick={onSkipQuizNote}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#141c2b] border border-slate-700/80 text-xs font-medium text-slate-200 hover:border-amber-400/60 hover:text-amber-200 transition-colors cursor-pointer"
-                >
-                  <span>Otra nota</span>
-                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
+                <span className="font-mono tabular-nums text-xs text-slate-300">
+                  Aciertos: <strong className="text-emerald-300">{quiz.score}</strong>
+                  <span className="text-slate-600 mx-1.5">·</span>
+                  Racha: <strong className="text-cyan-300">{quiz.streak}</strong>
+                </span>
               </div>
-            </>
-          )}
 
-          {/* Theory Lesson Mode */}
-          {isLessonMode && (
-            <>
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-cyan-300 truncate">
-                    {currentLessonMeta.title}
+              {quiz.status === 'waiting' && (
+                <div className="flex items-start gap-2.5 text-xs leading-relaxed text-slate-300">
+                  <HelpCircle className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    Mira en qué línea o espacio aparece la redonda y presiónala en el piano. Si
+                    aciertas, sonará un acorde de éxito y sumarás a tu racha.
                   </span>
-                  <span className="font-mono tabular-nums text-[11px] text-slate-400 whitespace-nowrap shrink-0">
+                </div>
+              )}
+
+              {quiz.status === 'correct' && (
+                <div className="flex items-start gap-2.5 rounded-lg bg-emerald-500/12 border border-emerald-400/45 px-3 py-2.5 text-xs text-emerald-200">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{quiz.feedbackText}</span>
+                </div>
+              )}
+
+              {quiz.status === 'wrong' && (
+                <div className="flex items-start gap-2.5 rounded-lg bg-rose-500/12 border border-rose-400/45 px-3 py-2.5 text-xs leading-relaxed text-rose-200">
+                  <XCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>{quiz.feedbackText}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-800/80">
+              <span className="text-[11px] font-mono text-slate-500">
+                {quiz.status === 'wrong'
+                  ? 'Tecla objetivo iluminada en dorado'
+                  : 'Teclas naturales Do4 a Sol5'}
+              </span>
+              <button
+                type="button"
+                onClick={onSkipQuizNote}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#141c2b] border border-slate-700/80 text-xs font-medium text-slate-200 hover:border-amber-400/60 hover:text-amber-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Siguiente nota</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab 3: Lecciones Guiadas Paso a Paso */}
+      {mode === 'lessons' && (
+        <div
+          role="tabpanel"
+          aria-label="Lecciones Guiadas Paso a Paso"
+          className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
+        >
+          <div className="lg:col-span-7 flex flex-col">
+            <MusicStaff
+              notes={staffNotes}
+              tone={staffTone}
+              showMnemonic
+              emptyPrompt="Sigue la tecla iluminada en dorado en el piano"
+            />
+          </div>
+
+          <div className="lg:col-span-5 flex flex-col justify-between gap-3 rounded-xl bg-[#101622] border border-slate-800/90 p-4">
+            <div className="flex flex-col gap-2.5">
+              {/* Lesson Selector Dropdown */}
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="lesson-select"
+                    className="text-xs font-medium text-slate-400"
+                  >
+                    Ejercicio interactivo
+                  </label>
+                  <span className="font-mono tabular-nums text-[11px] text-amber-300">
                     {lessonInfo.stepLabel}
                   </span>
                 </div>
+                <select
+                  id="lesson-select"
+                  value={lesson.lessonId}
+                  onChange={(event) =>
+                    onSelectLesson(event.target.value as TheoryLessonId)
+                  }
+                  className="h-9 w-full rounded-lg bg-[#141c2b] border border-slate-700/80 px-3 pr-8 text-xs font-medium text-slate-100 hover:border-amber-400/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 transition-colors cursor-pointer"
+                >
+                  {THEORY_LESSONS.map((item) => (
+                    <option
+                      key={item.id}
+                      value={item.id}
+                      className="bg-[#0d111a] text-slate-100"
+                    >
+                      {item.shortTitle}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                <p className="text-xs leading-relaxed text-slate-300">
+              <div className="pt-0.5">
+                <p className="text-xs font-semibold text-slate-100 leading-snug">
                   {lessonInfo.prompt}
                 </p>
-
-                {/* Lesson 3 Scale progress strip */}
-                {lesson.lessonId === 'c-major-scale' && (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 font-mono text-xs">
-                    {SCALE_LABELS.map((label, idx) => {
-                      const done = lesson.completed || idx < lesson.stepIndex;
-                      const current = !lesson.completed && idx === lesson.stepIndex;
-                      return (
-                        <React.Fragment key={label}>
-                          <span
-                            className={
-                              done
-                                ? 'text-emerald-300 font-semibold'
-                                : current
-                                  ? 'text-amber-300 font-semibold underline underline-offset-4'
-                                  : 'text-slate-500'
-                            }
-                          >
-                            {label}
-                          </span>
-                          {idx < SCALE_LABELS.length - 1 && (
-                            <span className="text-slate-700" aria-hidden="true">→</span>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Lesson 4 Chord checklist */}
-                {lesson.lessonId === 'first-chord' && (
-                  <div className="flex items-center gap-4 pt-1 font-mono text-xs">
-                    {CHORD_TARGETS.map((tone) => {
-                      const held =
-                        lesson.completed ||
-                        activeNotes.has(tone.id) ||
-                        activeNotes.has(tone.altId);
-                      return (
-                        <span
-                          key={tone.id}
-                          className={`inline-flex items-center gap-1.5 font-semibold ${
-                            held ? 'text-emerald-300' : 'text-amber-200/90'
-                          }`}
-                        >
-                          <CheckCircle2
-                            className={`w-3.5 h-3.5 ${held ? 'opacity-100' : 'opacity-30'}`}
-                            aria-hidden="true"
-                          />
-                          {tone.label}
-                        </span>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {/* Lesson feedback banner */}
-                {lesson.feedbackText && (
-                  <div
-                    className={`rounded-lg px-3 py-2 text-xs border ${
-                      lesson.feedbackTone === 'success'
-                        ? 'bg-emerald-500/12 border-emerald-400/40 text-emerald-200'
-                        : 'bg-cyan-500/10 border-cyan-500/35 text-cyan-200'
-                    }`}
-                  >
-                    {lesson.feedbackText}
-                  </div>
+                {lessonInfo.detail && (
+                  <p className="text-xs text-slate-400 leading-relaxed mt-1">
+                    {lessonInfo.detail}
+                  </p>
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+              {/* Lesson 1 Scale Strip */}
+              {lesson.lessonId === 'c-major-scale' && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 font-mono text-xs">
+                  {SCALE_LABELS.map((label, idx) => {
+                    const done = lesson.completed || idx < lesson.stepIndex;
+                    const current = !lesson.completed && idx === lesson.stepIndex;
+                    return (
+                      <React.Fragment key={label}>
+                        <span
+                          className={
+                            done
+                              ? 'text-emerald-300 font-semibold'
+                              : current
+                                ? 'text-amber-300 font-semibold underline underline-offset-4'
+                                : 'text-slate-500'
+                          }
+                        >
+                          {label}
+                        </span>
+                        {idx < SCALE_LABELS.length - 1 && (
+                          <span className="text-slate-700" aria-hidden="true">→</span>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Lesson 2 & 3 Step Strip */}
+              {(lesson.lessonId === 'tones-semitones' ||
+                lesson.lessonId === 'basic-intervals') && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 font-mono text-xs">
+                  {(lesson.lessonId === 'tones-semitones'
+                    ? TONES_SEMITONES_STEPS
+                    : INTERVALS_STEPS
+                  ).map((step, idx, arr) => {
+                    const done = lesson.completed || idx < lesson.stepIndex;
+                    const current = !lesson.completed && idx === lesson.stepIndex;
+                    return (
+                      <React.Fragment key={`${step.noteId}-${idx}`}>
+                        <span
+                          className={
+                            done
+                              ? 'text-emerald-300 font-semibold'
+                              : current
+                                ? 'text-amber-300 font-semibold underline underline-offset-4'
+                                : 'text-slate-500'
+                          }
+                        >
+                          {step.label}
+                        </span>
+                        {idx < arr.length - 1 && (
+                          <span className="text-slate-700" aria-hidden="true">→</span>
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Lesson 4 Chord Checklist */}
+              {lesson.lessonId === 'first-chord' && (
+                <div className="flex items-center gap-5 pt-1 font-mono text-xs">
+                  {CHORD_TARGETS.map((tone) => {
+                    const held =
+                      lesson.completed ||
+                      activeNotes.has(tone.id) ||
+                      activeNotes.has(tone.altId);
+                    return (
+                      <span
+                        key={tone.id}
+                        className={`inline-flex items-center gap-1.5 font-semibold ${
+                          held ? 'text-emerald-300' : 'text-amber-200/90'
+                        }`}
+                      >
+                        <CheckCircle2
+                          className={`w-3.5 h-3.5 ${held ? 'opacity-100' : 'opacity-30'}`}
+                          aria-hidden="true"
+                        />
+                        {tone.label}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Step Feedback */}
+              {lesson.feedbackText && (
+                <div
+                  className={`rounded-lg px-3 py-2 text-xs border ${
+                    lesson.feedbackTone === 'success'
+                      ? 'bg-emerald-500/12 border-emerald-400/45 text-emerald-200'
+                      : 'bg-cyan-500/10 border-cyan-500/35 text-cyan-200'
+                  }`}
+                >
+                  {lesson.feedbackText}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+              <button
+                type="button"
+                onClick={onResetLesson}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#141c2b] border border-slate-700/80 text-xs font-medium text-slate-300 hover:text-slate-100 hover:border-slate-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Reiniciar</span>
+              </button>
+
+              {lesson.completed && lesson.lessonId !== 'first-chord' && (
                 <button
                   type="button"
-                  onClick={onResetLesson}
-                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#141c2b] border border-slate-700/80 text-xs font-medium text-slate-300 hover:text-slate-100 hover:border-slate-500 transition-colors cursor-pointer"
+                  onClick={onNextLesson}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-400 text-slate-950 text-xs font-semibold hover:bg-emerald-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Reiniciar</span>
+                  <span>Siguiente lección</span>
+                  <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
+              )}
 
-                {lesson.completed && lesson.lessonId !== 'first-chord' && (
-                  <button
-                    type="button"
-                    onClick={onNextLesson}
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-emerald-400 text-slate-950 text-xs font-semibold hover:bg-emerald-300 transition-colors cursor-pointer"
-                  >
-                    <span>Siguiente lección</span>
-                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </>
-          )}
+              {!lesson.completed && (
+                <span className="text-[11px] font-mono text-slate-500 truncate">
+                  {currentLessonMeta.title.split(':')[0]}
+                </span>
+              )}
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </section>
   );
 };

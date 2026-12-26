@@ -7,12 +7,13 @@ interface MusicStaffProps {
   notes: PianoNote[];
   tone?: StaffNoteTone;
   hideLabels?: boolean;
+  showMnemonic?: boolean;
   emptyPrompt?: string;
 }
 
-const LINE_SPACING = 14;
-const HALF_STEP = LINE_SPACING / 2; // 7px per diatonic step
-const BOTTOM_LINE_Y = 114; // E4 (step 0)
+const LINE_SPACING = 16;
+const HALF_STEP = LINE_SPACING / 2; // 8px per diatonic step
+const BOTTOM_LINE_Y = 128; // E4 (step 0)
 
 function getNoteY(diatonicStep: number): number {
   return BOTTOM_LINE_Y - diatonicStep * HALF_STEP;
@@ -25,25 +26,25 @@ const TONE_STYLES: Record<
   live: {
     stroke: '#22d3ee',
     fill: 'rgba(34, 211, 238, 0.16)',
-    glow: 'drop-shadow(0 0 8px rgba(34, 211, 238, 0.7))',
+    glow: 'drop-shadow(0 0 9px rgba(34, 211, 238, 0.72))',
     labelClass: 'text-cyan-300',
   },
   target: {
     stroke: '#fbbf24',
-    fill: 'rgba(251, 191, 36, 0.14)',
-    glow: 'drop-shadow(0 0 8px rgba(251, 191, 36, 0.6))',
+    fill: 'rgba(251, 191, 36, 0.16)',
+    glow: 'drop-shadow(0 0 9px rgba(251, 191, 36, 0.65))',
     labelClass: 'text-amber-300',
   },
   correct: {
     stroke: '#34d399',
-    fill: 'rgba(52, 211, 153, 0.24)',
-    glow: 'drop-shadow(0 0 10px rgba(52, 211, 153, 0.8))',
+    fill: 'rgba(52, 211, 153, 0.25)',
+    glow: 'drop-shadow(0 0 11px rgba(52, 211, 153, 0.85))',
     labelClass: 'text-emerald-300',
   },
   wrong: {
     stroke: '#fb7185',
-    fill: 'rgba(251, 113, 133, 0.24)',
-    glow: 'drop-shadow(0 0 10px rgba(251, 113, 133, 0.8))',
+    fill: 'rgba(251, 113, 133, 0.25)',
+    glow: 'drop-shadow(0 0 11px rgba(251, 113, 133, 0.85))',
     labelClass: 'text-rose-300',
   },
 };
@@ -52,6 +53,7 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
   notes,
   tone = 'live',
   hideLabels = false,
+  showMnemonic = false,
   emptyPrompt = 'Toca una tecla del piano o teclado MIDI',
 }) => {
   const toneStyle = TONE_STYLES[tone];
@@ -64,20 +66,18 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
       return { note, pos, y: getNoteY(pos.diatonicStep), xOffset: 0, sharpOffset: 0 };
     });
 
-    // If two consecutive notes are <= 1 diatonic step apart (e.g., C4 & D4 or C4 & C#4), nudge upper note right
     for (let i = 1; i < positioned.length; i++) {
       const prev = positioned[i - 1];
       const curr = positioned[i];
       if (Math.abs(curr.pos.diatonicStep - prev.pos.diatonicStep) <= 1 && prev.xOffset === 0) {
-        curr.xOffset = 22;
+        curr.xOffset = 25;
       }
     }
 
-    // Stagger sharps slightly so stacked accidentals stay legible
     let sharpRank = 0;
     for (const item of positioned) {
       if (item.pos.hasSharp) {
-        item.sharpOffset = sharpRank % 2 === 0 ? 0 : -14;
+        item.sharpOffset = sharpRank % 2 === 0 ? 0 : -15;
         sharpRank += 1;
       }
     }
@@ -85,14 +85,15 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
     return positioned;
   }, [notes]);
 
-  const noteCenterX = 285;
+  const noteCenterX = 320;
   const staffLines = [0, 2, 4, 6, 8]; // E4, G4, B4, D5, F5
+  const primaryNote = layoutNotes.length > 0 ? layoutNotes[layoutNotes.length - 1] : null;
 
   return (
-    <div className="relative rounded-xl bg-[#05080d] border border-slate-800/90 px-3 py-2 flex flex-col justify-between overflow-hidden min-h-[178px]">
-      {/* Subtle top label */}
-      <div className="flex items-center justify-between gap-3 text-[11px] font-mono text-slate-500 px-1">
-        <span>Pentagrama en Vivo · Clave de Sol</span>
+    <div className="relative rounded-xl bg-[#05080d] border border-slate-800/90 px-4 py-3 flex flex-col justify-between overflow-hidden min-h-[214px]">
+      {/* Top Staff Meta */}
+      <div className="flex items-center justify-between gap-3 text-[11px] font-mono text-slate-500">
+        <span>Clave de Sol</span>
         {!hideLabels && layoutNotes.length > 0 && (
           <span className={`font-semibold truncate ${toneStyle.labelClass}`}>
             {layoutNotes.map((item) => item.pos.bilingualLabel).join('  ·  ')}
@@ -107,11 +108,11 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
         )}
       </div>
 
-      {/* SVG Treble Staff */}
-      <div className="flex-1 flex items-center justify-center w-full">
+      {/* Large Clean SVG Treble Staff */}
+      <div className="flex-1 flex items-center justify-center w-full my-1">
         <svg
-          viewBox="0 0 560 166"
-          className="w-full max-w-[560px] h-[146px]"
+          viewBox="0 0 640 184"
+          className="w-full max-w-[680px] h-[168px] sm:h-[184px]"
           role="img"
           aria-label={
             hideLabels
@@ -123,32 +124,22 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
                 : 'Pentagrama en clave de sol vacío'
           }
         >
-          {/* Faint horizontal subtle background glow */}
-          <defs>
-            <linearGradient id="staff-fade" x1="0" x2="1" y1="0" y2="0">
-              <stop offset="0%" stopColor="rgba(148,163,184,0.22)" />
-              <stop offset="8%" stopColor="rgba(148,163,184,0.48)" />
-              <stop offset="92%" stopColor="rgba(148,163,184,0.48)" />
-              <stop offset="100%" stopColor="rgba(148,163,184,0.22)" />
-            </linearGradient>
-          </defs>
-
-          {/* Left barline & right barline */}
+          {/* Left & Right Barlines */}
           <line
-            x1="28"
+            x1="34"
             y1={getNoteY(8)}
-            x2="28"
+            x2="34"
             y2={getNoteY(0)}
-            stroke="rgba(148,163,184,0.45)"
-            strokeWidth="2"
+            stroke="rgba(226,232,240,0.9)"
+            strokeWidth="2.4"
           />
           <line
-            x1="532"
+            x1="606"
             y1={getNoteY(8)}
-            x2="532"
+            x2="606"
             y2={getNoteY(0)}
-            stroke="rgba(148,163,184,0.35)"
-            strokeWidth="1.5"
+            stroke="rgba(203,213,225,0.8)"
+            strokeWidth="2"
           />
 
           {/* 5 Staff lines (E4, G4, B4, D5, F5) */}
@@ -158,52 +149,52 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
             return (
               <line
                 key={step}
-                x1="28"
+                x1="34"
                 y1={y}
-                x2="532"
+                x2="606"
                 y2={y}
-                stroke={isGLine ? 'rgba(34, 211, 238, 0.34)' : 'url(#staff-fade)'}
-                strokeWidth={isGLine ? 1.35 : 1.1}
+                stroke={isGLine ? '#22d3ee' : 'rgba(203, 213, 225, 0.85)'}
+                strokeWidth={isGLine ? 1.9 : 1.65}
+                shapeRendering="crispEdges"
               />
             );
           })}
 
-          {/* Crisp Vector Treble Clef (Clave de Sol) centered on G4 line (y=100) */}
+          {/* Crisp Vector Treble Clef (Clave de Sol) centered on G4 line (y=112) */}
           <g
-            transform="translate(46, 23) scale(1.06)"
+            transform="translate(54, 24) scale(1.2)"
             fill="none"
-            stroke="#cbd5e1"
-            strokeWidth="2.8"
+            stroke="#f1f5f9"
+            strokeWidth="2.9"
             strokeLinecap="round"
             strokeLinejoin="round"
           >
-            {/* Central spine and top loop */}
             <path d="M 21 98 C 19 82, 22 44, 21 24 C 21 10, 29 5, 32 14 C 35 23, 27 36, 16 48 C 4 61, 2 76, 11 86 C 20 96, 38 92, 39 75 C 40 62, 29 54, 19 59 C 10 64, 10 77, 19 81" />
-            {/* Lower stem tail curl */}
             <path d="M 21 98 C 21 108, 12 114, 7 108 C 4 104, 7 99, 11 101" />
-            <circle cx="10.5" cy="103" r="2.2" fill="#cbd5e1" stroke="none" />
+            <circle cx="10.5" cy="103" r="2.2" fill="#f1f5f9" stroke="none" />
           </g>
 
-          {/* Subtle G4 line reference dot inside clef spiral */}
+          {/* Subtle G4 line reference label */}
           <text
-            x="16"
-            y={getNoteY(2) + 3}
-            fontSize="9"
+            x="17"
+            y={getNoteY(2) + 3.5}
+            fontSize="10.5"
             fontFamily="JetBrains Mono, monospace"
-            fill="rgba(34, 211, 238, 0.65)"
+            fontWeight="600"
+            fill="#22d3ee"
             textAnchor="middle"
           >
             Sol
           </text>
 
-          {/* Empty state subtle guidance text */}
+          {/* Empty state subtle guidance */}
           {layoutNotes.length === 0 && (
             <text
               x={noteCenterX}
               y={getNoteY(4) + 4}
-              fontSize="12"
+              fontSize="13.5"
               fontFamily="DM Sans, sans-serif"
-              fill="rgba(148, 163, 184, 0.55)"
+              fill="rgba(226, 232, 240, 0.78)"
               textAnchor="middle"
             >
               {emptyPrompt}
@@ -225,23 +216,23 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
                   return (
                     <line
                       key={ledgerStep}
-                      x1={cx - 19}
+                      x1={cx - 24}
                       y1={ly}
-                      x2={cx + 19}
+                      x2={cx + 24}
                       y2={ly}
-                      stroke="rgba(226, 232, 240, 0.72)"
-                      strokeWidth="1.6"
+                      stroke="rgba(241, 245, 249, 0.95)"
+                      strokeWidth="2.1"
                       strokeLinecap="round"
                     />
                   );
                 })}
 
-                {/* Sharp symbol (#) for black keys */}
+                {/* Sharp symbol (#) */}
                 {pos.hasSharp && (
                   <text
-                    x={cx - 21 + sharpOffset}
-                    y={y + 6}
-                    fontSize="20"
+                    x={cx - 24 + sharpOffset}
+                    y={y + 7}
+                    fontSize="23"
                     fontFamily="Georgia, serif"
                     fontWeight="bold"
                     fill={toneStyle.stroke}
@@ -255,29 +246,28 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
                 <ellipse
                   cx={cx}
                   cy={y}
-                  rx="10.5"
-                  ry="6.8"
+                  rx="12"
+                  ry="7.8"
                   transform={`rotate(-14 ${cx} ${y})`}
                   fill={toneStyle.fill}
                   stroke={toneStyle.stroke}
-                  strokeWidth="3.2"
+                  strokeWidth="3.5"
                 />
-                {/* Inner hollow hole tilted slightly opposite for authentic engraver look */}
                 <ellipse
                   cx={cx}
                   cy={y}
-                  rx="4.6"
-                  ry="2.9"
+                  rx="5.2"
+                  ry="3.2"
                   transform={`rotate(24 ${cx} ${y})`}
                   fill="#05080d"
                 />
 
-                {/* Inline bilingual note tag next to single note or clean chord stack */}
+                {/* Inline label when live */}
                 {!hideLabels && (
                   <text
-                    x={noteCenterX + 54}
-                    y={y + 4}
-                    fontSize="12"
+                    x={noteCenterX + 64}
+                    y={y + 4.5}
+                    fontSize="13.5"
                     fontFamily="JetBrains Mono, monospace"
                     fontWeight="600"
                     fill={toneStyle.stroke}
@@ -291,6 +281,35 @@ export const MusicStaff: React.FC<MusicStaffProps> = ({
           })}
         </svg>
       </div>
+
+      {/* Bottom Mnemonic Rule Strip */}
+      {showMnemonic && (
+        <div className="border-t border-slate-800/80 pt-2.5 mt-1 min-h-[28px] flex flex-wrap items-baseline justify-center gap-x-2 text-center">
+          {primaryNote && !hideLabels ? (
+            layoutNotes.length === 1 ? (
+              <p className="text-xs leading-snug text-slate-300">
+                <span className={`font-mono font-semibold ${toneStyle.labelClass}`}>
+                  {primaryNote.pos.bilingualLabel}
+                </span>
+                <span className="text-slate-600 mx-1.5" aria-hidden="true">-</span>
+                <span>{primaryNote.pos.mnemonic}</span>
+              </p>
+            ) : (
+              <p className="text-xs leading-snug text-slate-300">
+                <span className={`font-mono font-semibold ${toneStyle.labelClass}`}>
+                  {layoutNotes.map((item) => item.pos.bilingualLabel).join(' · ')}
+                </span>
+                <span className="text-slate-600 mx-1.5" aria-hidden="true">-</span>
+                <span>Acorde / intervalo simultáneo ({layoutNotes.length} notas)</span>
+              </p>
+            )
+          ) : (
+            <span className="text-xs text-slate-500">
+              Presiona cualquier tecla para ver su nombre, cifrado americano y regla mnemotécnica
+            </span>
+          )}
+        </div>
+      )}
     </div>
   );
 };

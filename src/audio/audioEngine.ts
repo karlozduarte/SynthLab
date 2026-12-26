@@ -103,6 +103,80 @@ class SynthAudioEngine {
     }
   }
 
+  public async resetAudio(): Promise<void> {
+    this.releaseAllNotes(0.05);
+    this.isMuted = false;
+
+    if (this.ctx) {
+      try {
+        if (this.ctx.state === 'closed') {
+          this.ctx = null;
+        } else {
+          await this.ctx.resume();
+          // Re-verify master gain is restored
+          if (this.masterGain) {
+            this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+            this.masterGain.gain.setValueAtTime(this.masterVolume, this.ctx.currentTime);
+          }
+        }
+      } catch {
+        this.ctx = null;
+      }
+    }
+
+    const ctx = this.ensureContext();
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        // Ignore if browser still blocks
+      }
+    }
+
+    // Play a gentle confirming ping so user hears audio is active again
+    this.playReadyPing();
+  }
+
+  private playReadyPing(): void {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(523.25, now); // C5
+    osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.07); // E5
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  public playSuccessChord(): void {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const now = ctx.currentTime + 0.06;
+    // Warm C major triad chime (C5, E5, G5)
+    const freqs = [523.25, 659.25, 783.99];
+    freqs.forEach((freq, idx) => {
+      const start = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, start);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(0.14, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.52);
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(start);
+      osc.stop(start + 0.56);
+    });
+  }
+
   public noteOn(noteId: string, frequency: number, params: SynthParams): void {
     const ctx = this.ensureContext();
     if (!this.synthGain) return;
