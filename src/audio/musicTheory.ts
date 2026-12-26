@@ -289,3 +289,132 @@ export const WAVEFORM_OPTIONS: WaveformOption[] = [
   { id: 'sawtooth', label: 'Sawtooth', character: 'Agresiva' },
   { id: 'triangle', label: 'Triangle', character: 'Dulce' },
 ];
+
+// Diatonic step relative to Treble Clef bottom line (E4 = 0, F4 = 1, G4 = 2, ..., F5 = 8, ..., B5 = 11)
+// C4 = -2 (1 ledger line below), D4 = -1 (below line 1), A5 = 10 (1 ledger line above)
+const PITCH_CLASS_TO_DIATONIC_OFFSET: number[] = [
+  0, // C
+  0, // C#
+  1, // D
+  1, // D#
+  2, // E
+  3, // F
+  3, // F#
+  4, // G
+  4, // G#
+  5, // A
+  5, // A#
+  6, // B
+];
+
+export interface StaffPosition {
+  diatonicStep: number; // E4 = 0, G4 = 2, B4 = 4, D5 = 6, F5 = 8
+  hasSharp: boolean;
+  ledgerLines: number[]; // diatonic steps where ledger lines must be drawn
+  bilingualLabel: string; // e.g., "Do4 / C4"
+  positionHint: string; // Spanish pedagogical hint for quiz mode
+}
+
+const NATURAL_POSITION_DESCRIPTIONS: Record<number, string> = {
+  [-2]: 'en la primera línea adicional inferior',
+  [-1]: 'justo debajo de la primera línea',
+  0: 'en la primera línea',
+  1: 'en el primer espacio',
+  2: 'en la segunda línea',
+  3: 'en el segundo espacio',
+  4: 'en la tercera línea',
+  5: 'en el tercer espacio',
+  6: 'en la cuarta línea',
+  7: 'en el cuarto espacio',
+  8: 'en la quinta línea',
+  9: 'justo encima de la quinta línea',
+  10: 'en la primera línea adicional superior',
+  11: 'encima de la línea adicional superior',
+};
+
+export function getStaffPosition(note: PianoNote): StaffPosition {
+  const diatonicOffset = PITCH_CLASS_TO_DIATONIC_OFFSET[note.pitchClass];
+  // C4 = MIDI 60 -> octave 4, diatonic index from C0 = octave * 7 + offset
+  // E4 = 4 * 7 + 2 = 30, so subtract 30 so E4 = 0
+  const diatonicStep = note.octave * 7 + diatonicOffset - 30;
+  const ledgerLines: number[] = [];
+
+  if (diatonicStep <= -2) {
+    for (let s = -2; s >= diatonicStep; s -= 2) {
+      ledgerLines.push(s);
+    }
+  }
+  if (diatonicStep >= 10) {
+    for (let s = 10; s <= diatonicStep; s += 2) {
+      ledgerLines.push(s);
+    }
+  }
+
+  const baseSpanish = note.shortName.replace('#', '');
+  const description =
+    NATURAL_POSITION_DESCRIPTIONS[diatonicStep] ?? 'en el pentagrama';
+
+  return {
+    diatonicStep,
+    hasSharp: note.isBlack,
+    ledgerLines,
+    bilingualLabel: `${note.spanishName} / ${note.id}`,
+    positionHint: note.isBlack
+      ? `Esa nota lleva sostenido y está ${description}, es un ${baseSpanish} sostenido (${note.spanishName}).`
+      : `Esa nota está ${description}, es un ${baseSpanish} (${note.spanishName}).`,
+  };
+}
+
+export const NATURAL_PIANO_NOTES: PianoNote[] = PIANO_NOTES.filter(
+  (note) => !note.isBlack
+);
+
+export type TheoryLessonId =
+  | 'none'
+  | 'tones-semitones'
+  | 'basic-intervals'
+  | 'c-major-scale'
+  | 'first-chord';
+
+export interface TheoryLessonMeta {
+  id: TheoryLessonId;
+  shortTitle: string;
+  title: string;
+  description: string;
+}
+
+export const THEORY_LESSONS: TheoryLessonMeta[] = [
+  {
+    id: 'none',
+    shortTitle: 'Elegir lección...',
+    title: 'Sin reto activo',
+    description: 'Explora el pentagrama libremente o elige una lección guiada.',
+  },
+  {
+    id: 'tones-semitones',
+    shortTitle: 'Lección 1: Tonos y Semitonos',
+    title: 'Lección 1: Tonos y Semitonos',
+    description: 'Reconoce distancias de 1 semitono (contiguas) y 1 tono (2 semitonos).',
+  },
+  {
+    id: 'basic-intervals',
+    shortTitle: 'Lección 2: Intervalos básicos',
+    title: 'Lección 2: Intervalos básicos',
+    description: 'Construye una Tercera Mayor y una Quinta Justa desde Do4.',
+  },
+  {
+    id: 'c-major-scale',
+    shortTitle: 'Lección 3: Escala de Do Mayor',
+    title: 'Lección 3: Escala de Do Mayor',
+    description: 'Toca la escala de Do4 a Do5 siguiendo las teclas iluminadas.',
+  },
+  {
+    id: 'first-chord',
+    shortTitle: 'Lección 4: Tu primer acorde',
+    title: 'Lección 4: Tu primer acorde',
+    description: 'Mantén presionadas Do, Mi y Sol al mismo tiempo.',
+  },
+];
+
+export const C_MAJOR_SCALE_SEQUENCE = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'];
+

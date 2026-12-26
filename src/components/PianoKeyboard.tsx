@@ -11,6 +11,8 @@ interface PianoKeyboardProps {
   selectedScale: ScaleId;
   onScaleChange: (scale: ScaleId) => void;
   activeNotes: Set<string>;
+  guidedNotes?: Set<string>;
+  feedbackNotes?: Record<string, 'correct' | 'wrong'>;
   onNoteStart: (note: PianoNote) => void;
   onNoteStop: (note: PianoNote) => void;
 }
@@ -19,6 +21,8 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
   selectedScale,
   onScaleChange,
   activeNotes,
+  guidedNotes,
+  feedbackNotes,
   onNoteStart,
   onNoteStop,
 }) => {
@@ -165,6 +169,8 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
             {whiteKeys.map((note) => {
               const isPressed = activeNotes.has(note.id);
               const inScale = scaleSet.has(note.pitchClass);
+              const isGuided = guidedNotes?.has(note.id) ?? false;
+              const feedback = feedbackNotes?.[note.id];
               const isRoot =
                 selectedScale !== 'chromatic' &&
                 note.pitchClass === scaleDefinition.rootPitchClass;
@@ -172,9 +178,18 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
               let keyClasses =
                 'relative flex-1 h-full rounded-b-lg rounded-t-[4px] flex flex-col justify-end items-center pb-2.5 gap-1 cursor-pointer transition-all duration-75 ease-out border focus-visible:outline-2 focus-visible:outline-cyan-400 focus-visible:z-30 ';
 
-              if (isPressed) {
+              if (feedback === 'correct') {
+                keyClasses +=
+                  'bg-gradient-to-b from-emerald-200 via-emerald-300 to-emerald-500 border-emerald-100 text-slate-950 translate-y-[2px] shadow-[0_0_24px_rgba(52,211,153,0.85)]';
+              } else if (feedback === 'wrong') {
+                keyClasses +=
+                  'bg-gradient-to-b from-rose-200 via-rose-300 to-rose-500 border-rose-100 text-slate-950 translate-y-[2px] shadow-[0_0_24px_rgba(251,113,133,0.85)]';
+              } else if (isPressed) {
                 keyClasses +=
                   'bg-gradient-to-b from-cyan-300 via-cyan-400 to-cyan-500 border-cyan-100 text-slate-950 translate-y-[2px] shadow-[0_0_22px_rgba(34,211,238,0.75)]';
+              } else if (isGuided) {
+                keyClasses +=
+                  'bg-gradient-to-b from-amber-50 via-amber-200 to-amber-400 border-amber-200 text-slate-950 hover:brightness-105 shadow-[0_0_22px_rgba(251,191,36,0.55),inset_0_-8px_14px_rgba(245,158,11,0.38)]';
               } else if (inScale) {
                 keyClasses +=
                   selectedScale === 'chromatic'
@@ -191,7 +206,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
                 <button
                   key={note.id}
                   type="button"
-                  aria-label={`${note.spanishName}, tecla ${note.keyLabel}${inScale ? ', en escala' : ''}`}
+                  aria-label={`${note.spanishName}, tecla ${note.keyLabel}${isGuided ? ', tecla objetivo' : inScale ? ', en escala' : ''}`}
                   aria-pressed={isPressed}
                   onPointerDown={(event) => handlePointerDown(note, event)}
                   onPointerEnter={() => handlePointerEnter(note)}
@@ -201,7 +216,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
                   {/* Keyboard letter badge */}
                   <span
                     className={`font-mono text-[11px] font-semibold leading-none px-1.5 py-0.5 rounded-[4px] ${
-                      isPressed
+                      isPressed || feedback || isGuided
                         ? 'bg-slate-950/20 text-slate-950'
                         : inScale
                           ? 'bg-cyan-950/15 text-cyan-950'
@@ -214,7 +229,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
                   {/* Spanish note name */}
                   <span
                     className={`font-mono tabular-nums text-[10px] leading-none tracking-tight ${
-                      isPressed
+                      isPressed || feedback || isGuided
                         ? 'text-slate-950 font-semibold'
                         : inScale
                           ? isRoot
@@ -226,8 +241,13 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
                     {note.spanishName}
                   </span>
 
-                  {/* Scale bottom LED bar */}
-                  {inScale && !isPressed && (
+                  {/* Guide or Scale bottom LED bar */}
+                  {isGuided && !isPressed && !feedback ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-1 right-1 h-[4px] rounded-b-md bg-amber-500 shadow-[0_0_10px_rgba(245,158,11,0.95)]"
+                    />
+                  ) : inScale && !isPressed && !feedback ? (
                     <span
                       aria-hidden="true"
                       className={`absolute bottom-0 left-1 right-1 h-[3px] rounded-b-md ${
@@ -236,7 +256,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
                           : 'bg-cyan-400/90'
                       }`}
                     />
-                  )}
+                  ) : null}
                 </button>
               );
             })}
@@ -247,6 +267,8 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
             {blackKeys.map((note) => {
               const isPressed = activeNotes.has(note.id);
               const inScale = scaleSet.has(note.pitchClass);
+              const isGuided = guidedNotes?.has(note.id) ?? false;
+              const feedback = feedbackNotes?.[note.id];
               const isRoot =
                 selectedScale !== 'chromatic' &&
                 note.pitchClass === scaleDefinition.rootPitchClass;
@@ -257,9 +279,18 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
               let blackClasses =
                 'pointer-events-auto absolute top-0 h-[59%] rounded-b-md rounded-t-[3px] flex flex-col justify-end items-center pb-2 gap-1 cursor-pointer transition-all duration-75 ease-out border z-20 focus-visible:outline-2 focus-visible:outline-cyan-300 ';
 
-              if (isPressed) {
+              if (feedback === 'correct') {
+                blackClasses +=
+                  'bg-gradient-to-b from-emerald-200 via-emerald-300 to-emerald-500 border-emerald-100 text-slate-950 translate-y-[2px] shadow-[0_0_22px_rgba(52,211,153,0.9)]';
+              } else if (feedback === 'wrong') {
+                blackClasses +=
+                  'bg-gradient-to-b from-rose-200 via-rose-300 to-rose-500 border-rose-100 text-slate-950 translate-y-[2px] shadow-[0_0_22px_rgba(251,113,133,0.9)]';
+              } else if (isPressed) {
                 blackClasses +=
                   'bg-gradient-to-b from-cyan-300 via-cyan-400 to-cyan-500 border-cyan-100 text-slate-950 translate-y-[2px] shadow-[0_0_20px_rgba(34,211,238,0.85)]';
+              } else if (isGuided) {
+                blackClasses +=
+                  'bg-gradient-to-b from-amber-300 via-amber-400 to-amber-500 border-amber-100 text-slate-950 hover:brightness-110 shadow-[0_0_18px_rgba(251,191,36,0.65),0_4px_10px_rgba(0,0,0,0.6)]';
               } else if (inScale) {
                 blackClasses +=
                   selectedScale === 'chromatic'
@@ -276,7 +307,7 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
                 <button
                   key={note.id}
                   type="button"
-                  aria-label={`${note.spanishName}, tecla ${note.keyLabel}${inScale ? ', en escala' : ''}`}
+                  aria-label={`${note.spanishName}, tecla ${note.keyLabel}${isGuided ? ', tecla objetivo' : inScale ? ', en escala' : ''}`}
                   aria-pressed={isPressed}
                   style={{
                     left: `${leftPercent}%`,
@@ -289,14 +320,18 @@ export const PianoKeyboard: React.FC<PianoKeyboardProps> = ({
                 >
                   <span
                     className={`font-mono text-[10px] font-semibold leading-none ${
-                      isPressed ? 'text-slate-950' : inScale ? 'text-cyan-50' : 'text-slate-300'
+                      isPressed || feedback || isGuided
+                        ? 'text-slate-950'
+                        : inScale
+                          ? 'text-cyan-50'
+                          : 'text-slate-300'
                     }`}
                   >
                     {note.keyLabel}
                   </span>
                   <span
                     className={`font-mono text-[8.5px] leading-none tracking-tight ${
-                      isPressed
+                      isPressed || feedback || isGuided
                         ? 'text-slate-950/90 font-semibold'
                         : inScale
                           ? 'text-cyan-100/90'
