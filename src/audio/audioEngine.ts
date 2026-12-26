@@ -177,6 +177,45 @@ class SynthAudioEngine {
     });
   }
 
+  public playInterval(freq1: number, freq2: number): void {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const now = ctx.currentTime + 0.03;
+
+    // Gentle pure sine + faint triangle blend so beating/dissonance vs consonance is unmistakably audible
+    [freq1, freq2].forEach((freq) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.03);
+      gain.gain.setValueAtTime(0.22, now + 0.78);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.35);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain!);
+      osc.start(now);
+      osc.stop(now + 1.4);
+
+      // Subtle second harmonic to clarify intervals
+      const over = ctx.createOscillator();
+      const overGain = ctx.createGain();
+      over.type = 'triangle';
+      over.frequency.setValueAtTime(freq, now);
+
+      overGain.gain.setValueAtTime(0.0001, now);
+      overGain.gain.linearRampToValueAtTime(0.06, now + 0.03);
+      overGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.15);
+
+      over.connect(overGain);
+      overGain.connect(this.masterGain!);
+      over.start(now);
+      over.stop(now + 1.2);
+    });
+  }
+
   public noteOn(noteId: string, frequency: number, params: SynthParams): void {
     const ctx = this.ensureContext();
     if (!this.synthGain) return;

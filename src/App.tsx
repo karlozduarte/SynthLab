@@ -4,10 +4,16 @@ import { audioEngine } from './audio/audioEngine';
 import { attachMidiListener } from './audio/midiController';
 import {
   C_MAJOR_SCALE_SEQUENCE,
+  CONSONANCE_STEPS,
   DRUM_TRACKS,
+  EAR_INTERVALS,
   INTERVALS_STEPS,
   KEY_CODE_TO_NOTE,
+  LESSON_ORDER,
+  MAJOR_MINOR_STEPS,
+  OCTAVE_STEPS,
   PIANO_NOTES,
+  PROGRESSION_STEPS,
   QUIZ_NATURAL_NOTES,
   STEP_COUNT,
   TONES_SEMITONES_STEPS,
@@ -16,6 +22,7 @@ import {
   getStaffPosition,
   type DrumPattern,
   type DrumTrackId,
+  type MultiNoteStepDef,
   type PianoNote,
   type ScaleId,
   type TheoryLessonId,
@@ -24,6 +31,7 @@ import {
 import { DrumSequencer } from './components/DrumSequencer';
 import {
   MusicProfessor,
+  type EarChallengeState,
   type LessonState,
   type MaestroMode,
   type QuizState,
@@ -54,6 +62,45 @@ const INITIAL_LESSON: LessonState = {
   feedbackText: '',
   feedbackTone: 'neutral',
 };
+
+const INITIAL_EAR_CHALLENGE: EarChallengeState = {
+  notes: [],
+  interval: null,
+  status: 'waiting',
+  score: 0,
+  streak: 0,
+  feedbackText: '',
+};
+
+function getMultiNoteSteps(lessonId: TheoryLessonId): MultiNoteStepDef[] | null {
+  switch (lessonId) {
+    case 'consonance-dissonance':
+      return CONSONANCE_STEPS;
+    case 'major-vs-minor':
+      return MAJOR_MINOR_STEPS;
+    case 'the-octave':
+      return OCTAVE_STEPS;
+    case 'first-progression':
+      return PROGRESSION_STEPS;
+    default:
+      return null;
+  }
+}
+
+function generateEarRound(excludeIntervalId?: string): {
+  notes: PianoNote[];
+  interval: (typeof EAR_INTERVALS)[number];
+} {
+  const candidates = excludeIntervalId
+    ? EAR_INTERVALS.filter((item) => item.id !== excludeIntervalId)
+    : EAR_INTERVALS;
+  const interval = candidates[Math.floor(Math.random() * candidates.length)];
+  const maxRootMidi = 83 - interval.semitones;
+  const rootMidi = 60 + Math.floor(Math.random() * Math.max(1, maxRootMidi - 60 + 1));
+  const note1 = NOTE_BY_MIDI.get(rootMidi) ?? PIANO_NOTES[0];
+  const note2 = NOTE_BY_MIDI.get(rootMidi + interval.semitones) ?? PIANO_NOTES[12];
+  return { notes: [note1, note2], interval };
+}
 
 function pickRandomQuizNote(excludeId?: string): PianoNote {
   const candidates = excludeId
@@ -98,6 +145,7 @@ export default function App() {
   const [lastDisplayedNotes, setLastDisplayedNotes] = useState<PianoNote[]>([]);
   const [quiz, setQuiz] = useState<QuizState>(INITIAL_QUIZ);
   const [lesson, setLesson] = useState<LessonState>(INITIAL_LESSON);
+  const [earChallenge, setEarChallenge] = useState<EarChallengeState>(INITIAL_EAR_CHALLENGE);
   const [feedbackNotes, setFeedbackNotes] = useState<Record<string, 'correct' | 'wrong'>>({});
   const [midiCount, setMidiCount] = useState<number>(0);
 
@@ -111,6 +159,7 @@ export default function App() {
   const maestroModeRef = useRef<MaestroMode>(maestroMode);
   const quizRef = useRef<QuizState>(quiz);
   const lessonRef = useRef<LessonState>(lesson);
+  const earChallengeRef = useRef<EarChallengeState>(earChallenge);
 
   const quizTimerRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
@@ -137,6 +186,10 @@ export default function App() {
   useEffect(() => {
     lessonRef.current = lesson;
   }, [lesson]);
+
+  useEffect(() => {
+    earChallengeRef.current = earChallenge;
+  }, [earChallenge]);
 
   useEffect(() => {
     waveformRef.current = waveform;
@@ -331,6 +384,42 @@ export default function App() {
               feedbackText: '¡Celebración! Formaste tu primer acorde de Do Mayor (Do · Mi · Sol) al mismo tiempo.',
             }));
           }
+          return;
+        }
+
+        // Lessons 5, 6, 7, 8: simultaneous intervals & chords
+        const multiSteps = getMultiNoteSteps(currentLesson.lessonId);
+        if (multiSteps) {
+          const step = multiSteps[currentLesson.stepIndex];
+          if (!step) return;
+
+          const allHeld = step.noteIds.every((id) => nextActiveIds.has(id));
+          if (allHeld) {
+            const flashMap: Record<string, 'correct' | 'wrong'> = {};
+            for (const id of step.noteIds) {
+              flashMap[id] = 'correct';
+            }
+            flashKeyFeedback(flashMap, 1000);
+
+            const nextIdx = currentLesson.stepIndex + 1;
+            if (nextIdx >= multiSteps.length) {
+              audioEngine.playSuccessChord();
+              setLesson((prev) => ({
+                ...prev,
+                stepIndex: nextIdx,
+                completed: true,
+                feedbackTone: 'success',
+                feedbackText: step.successNote,
+              }));
+            } else {
+              setLesson((prev) => ({
+                ...prev,
+                stepIndex: nextIdx,
+                feedbackTone: 'success',
+                feedbackText: step.successNote,
+              }));
+            }
+          }
         }
       }
     },
@@ -384,23 +473,40 @@ export default function App() {
   }, []);
 
   // Maestro tabs & lesson controls
-  const handleMaestroModeChange = useCallback((nextMode: MaestroMode) => {
-    if (quizTimerRef.current !== null) {
-      window.clearTimeout(quizTimerRef.current);
-      quizTimerRef.current = null;
-    }
-    setFeedbackNotes({});
-    setMaestroMode(nextMode);
-
-    if (nextMode === 'quiz') {
-      setQuiz((prev) => ({
-        ...prev,
-        targetNote: prev.targetNote ?? pickRandomQuizNote(),
-        status: 'waiting',
-        feedbackText: '',
-      }));
-    }
+  const startNewEarRound = useCallback((excludeIntervalId?: string) => {
+    const round = generateEarRound(excludeIntervalId);
+    setEarChallenge((prev) => ({
+      ...prev,
+      notes: round.notes,
+      interval: round.interval,
+      status: 'waiting',
+      feedbackText: '',
+    }));
+    audioEngine.playInterval(round.notes[0].frequency, round.notes[1].frequency);
   }, []);
+
+  const handleMaestroModeChange = useCallback(
+    (nextMode: MaestroMode) => {
+      if (quizTimerRef.current !== null) {
+        window.clearTimeout(quizTimerRef.current);
+        quizTimerRef.current = null;
+      }
+      setFeedbackNotes({});
+      setMaestroMode(nextMode);
+
+      if (nextMode === 'quiz') {
+        setQuiz((prev) => ({
+          ...prev,
+          targetNote: prev.targetNote ?? pickRandomQuizNote(),
+          status: 'waiting',
+          feedbackText: '',
+        }));
+      } else if (nextMode === 'lessons' && lessonRef.current.lessonId === 'ear-challenge') {
+        startNewEarRound();
+      }
+    },
+    [startNewEarRound]
+  );
 
   const handleSkipQuizNote = useCallback(() => {
     if (quizTimerRef.current !== null) {
@@ -416,16 +522,22 @@ export default function App() {
     }));
   }, []);
 
-  const handleSelectLesson = useCallback((lessonId: TheoryLessonId) => {
-    setFeedbackNotes({});
-    setLesson({
-      lessonId,
-      stepIndex: 0,
-      completed: false,
-      feedbackText: '',
-      feedbackTone: 'neutral',
-    });
-  }, []);
+  const handleSelectLesson = useCallback(
+    (lessonId: TheoryLessonId) => {
+      setFeedbackNotes({});
+      setLesson({
+        lessonId,
+        stepIndex: 0,
+        completed: false,
+        feedbackText: '',
+        feedbackTone: 'neutral',
+      });
+      if (lessonId === 'ear-challenge') {
+        startNewEarRound();
+      }
+    },
+    [startNewEarRound]
+  );
 
   const handleResetLesson = useCallback(() => {
     setFeedbackNotes({});
@@ -439,19 +551,63 @@ export default function App() {
   }, []);
 
   const handleNextLesson = useCallback(() => {
-    const order: TheoryLessonId[] = [
-      'c-major-scale',
-      'tones-semitones',
-      'basic-intervals',
-      'first-chord',
-    ];
-    const currentIdx = order.indexOf(lessonRef.current.lessonId);
+    const currentIdx = LESSON_ORDER.indexOf(lessonRef.current.lessonId);
     const nextId =
-      currentIdx >= 0 && currentIdx < order.length - 1
-        ? order[currentIdx + 1]
-        : 'c-major-scale';
+      currentIdx >= 0 && currentIdx < LESSON_ORDER.length - 1
+        ? LESSON_ORDER[currentIdx + 1]
+        : LESSON_ORDER[0];
     handleSelectLesson(nextId);
   }, [handleSelectLesson]);
+
+  const handleReplayEarInterval = useCallback(() => {
+    const current = earChallengeRef.current;
+    if (current.notes.length === 2) {
+      audioEngine.playInterval(current.notes[0].frequency, current.notes[1].frequency);
+    } else {
+      startNewEarRound();
+    }
+  }, [startNewEarRound]);
+
+  const handleAnswerEarChallenge = useCallback(
+    (choice: 'consonant' | 'dissonant') => {
+      const current = earChallengeRef.current;
+      if (!current.interval || current.notes.length !== 2 || current.status !== 'waiting') {
+        return;
+      }
+
+      const [n1, n2] = current.notes;
+      const isCorrect = current.interval.kind === choice;
+      const pairText = `${n1.spanishName} + ${n2.spanishName}`;
+
+      if (isCorrect) {
+        audioEngine.playSuccessChord();
+        flashKeyFeedback({ [n1.id]: 'correct', [n2.id]: 'correct' }, 1100);
+        setEarChallenge((prev) => ({
+          ...prev,
+          status: 'correct',
+          score: prev.score + 1,
+          streak: prev.streak + 1,
+          feedbackText: `¡Correcto! Era ${current.interval!.name} (${pairText}): ${current.interval!.description}`,
+        }));
+      } else {
+        flashKeyFeedback({ [n1.id]: 'wrong', [n2.id]: 'wrong' }, 1100);
+        setEarChallenge((prev) => ({
+          ...prev,
+          status: 'wrong',
+          streak: 0,
+          feedbackText: `Era ${current.interval!.name} (${pairText}), ${
+            current.interval!.kind === 'consonant' ? 'consonante' : 'disonante'
+          }. ${current.interval!.description}`,
+        }));
+      }
+    },
+    [flashKeyFeedback]
+  );
+
+  const handleNextEarChallenge = useCallback(() => {
+    setFeedbackNotes({});
+    startNewEarRound(earChallengeRef.current.interval?.id);
+  }, [startNewEarRound]);
 
   // Web MIDI listener
   useEffect(() => {
@@ -647,10 +803,9 @@ export default function App() {
     };
   }, [handleNoteStart, handleNoteStop, handleTogglePlay]);
 
-  // Compute gold guidance keys for Quiz hints & Lessons
+  // Compute gold guidance keys for Quiz hints & Lessons 1–8
   const guidedNotes = new Set<string>();
   if (maestroMode === 'quiz' && quiz.status === 'wrong' && quiz.targetNote) {
-    // Visual hint: illuminate the target key in gold after a wrong attempt
     guidedNotes.add(quiz.targetNote.id);
   } else if (maestroMode === 'lessons' && !lesson.completed) {
     if (lesson.lessonId === 'c-major-scale') {
@@ -666,6 +821,14 @@ export default function App() {
       guidedNotes.add('C4');
       guidedNotes.add('E4');
       guidedNotes.add('G4');
+    } else {
+      const multiSteps = getMultiNoteSteps(lesson.lessonId);
+      const step = multiSteps?.[lesson.stepIndex];
+      if (step) {
+        for (const id of step.noteIds) {
+          guidedNotes.add(id);
+        }
+      }
     }
   }
 
@@ -679,6 +842,14 @@ export default function App() {
         : quiz.status === 'wrong'
           ? 'wrong'
           : 'target';
+  } else if (maestroMode === 'lessons' && lesson.lessonId === 'ear-challenge') {
+    if (earChallenge.status === 'waiting') {
+      staffNotes = [];
+      staffTone = 'live';
+    } else {
+      staffNotes = earChallenge.notes;
+      staffTone = earChallenge.status === 'correct' ? 'correct' : 'wrong';
+    }
   } else if (maestroMode === 'lessons' && lesson.completed && lastDisplayedNotes.length > 0) {
     staffTone = 'correct';
   }
@@ -762,12 +933,16 @@ export default function App() {
           staffTone={staffTone}
           quiz={quiz}
           lesson={lesson}
+          earChallenge={earChallenge}
           activeNotes={activeNotes}
           midiCount={midiCount}
           onSkipQuizNote={handleSkipQuizNote}
           onSelectLesson={handleSelectLesson}
           onResetLesson={handleResetLesson}
           onNextLesson={handleNextLesson}
+          onReplayEarInterval={handleReplayEarInterval}
+          onAnswerEarChallenge={handleAnswerEarChallenge}
+          onNextEarChallenge={handleNextEarChallenge}
         />
 
         <SynthesisPanel

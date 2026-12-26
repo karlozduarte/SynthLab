@@ -401,7 +401,12 @@ export type TheoryLessonId =
   | 'c-major-scale'
   | 'tones-semitones'
   | 'basic-intervals'
-  | 'first-chord';
+  | 'first-chord'
+  | 'consonance-dissonance'
+  | 'major-vs-minor'
+  | 'the-octave'
+  | 'first-progression'
+  | 'ear-challenge';
 
 export interface TheoryLessonMeta {
   id: TheoryLessonId;
@@ -435,7 +440,39 @@ export const THEORY_LESSONS: TheoryLessonMeta[] = [
     title: 'Lección 4: Tu primer acorde (Do Mayor)',
     description: 'Presiona Do, Mi y Sol al mismo tiempo.',
   },
+  {
+    id: 'consonance-dissonance',
+    shortTitle: 'Lección 5: Consonancia y Disonancia',
+    title: 'Lección 5: Consonancia y Disonancia',
+    description: 'Experimenta la tensión de una segunda menor y el reposo de una quinta justa.',
+  },
+  {
+    id: 'major-vs-minor',
+    shortTitle: 'Lección 6: Acorde Mayor vs. Menor',
+    title: 'Lección 6: Acorde Mayor vs. Acorde Menor',
+    description: 'Descubre cómo bajar la tercera medio tono transforma la emoción.',
+  },
+  {
+    id: 'the-octave',
+    shortTitle: 'Lección 7: La Octava',
+    title: 'Lección 7: La Octava (Misma nota, distinta altura)',
+    description: 'Toca Do4 y Do5 juntas y comprueba la proporción doble de frecuencia.',
+  },
+  {
+    id: 'first-progression',
+    shortTitle: 'Lección 8: Primera Progresión',
+    title: 'Lección 8: Tu Primera Progresión de Canción',
+    description: 'Toca la secuencia Do Mayor → Sol Mayor → La menor → Fa Mayor.',
+  },
+  {
+    id: 'ear-challenge',
+    shortTitle: 'Lección 9: Reto de Oído',
+    title: 'Lección 9: Reto de Oído (Consonante o Disonante)',
+    description: 'Escucha dos notas al azar e identifica si suenan estables o tensas.',
+  },
 ];
+
+export const LESSON_ORDER: TheoryLessonId[] = THEORY_LESSONS.map((l) => l.id);
 
 export const C_MAJOR_SCALE_SEQUENCE = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'];
 
@@ -508,5 +545,210 @@ export const INTERVALS_STEPS: GuidedStepDef[] = [
     successNote: '¡Dominaste la Tercera Mayor y la Quinta Justa!',
   },
 ];
+
+export interface MultiNoteStepDef {
+  shortName: string;
+  noteIds: string[];
+  noteLabels: { id: string; label: string }[];
+  prompt: string;
+  detail: string;
+  successNote: string;
+}
+
+export const CONSONANCE_STEPS: MultiNoteStepDef[] = [
+  {
+    shortName: 'Disonancia',
+    noteIds: ['C4', 'C#4'],
+    noteLabels: [
+      { id: 'C4', label: 'Do4' },
+      { id: 'C#4', label: 'Do#4' },
+    ],
+    prompt: 'Tensión · Presiona Do4 y Do#4 al mismo tiempo (teclas Z + S).',
+    detail:
+      'Es una segunda menor: sus frecuencias (261.6 Hz y 277.2 Hz) están tan cerca que sus ondas chocan y producen vibración áspera o tensión.',
+    successNote: '¡Sentiste la tensión! Ahora libera el choque con una quinta justa.',
+  },
+  {
+    shortName: 'Consonancia',
+    noteIds: ['C4', 'G4'],
+    noteLabels: [
+      { id: 'C4', label: 'Do4' },
+      { id: 'G4', label: 'Sol4' },
+    ],
+    prompt: 'Reposo · Presiona Do4 y Sol4 al mismo tiempo (teclas Z + B).',
+    detail:
+      'Es una quinta justa: sus frecuencias encajan en una proporción simple (3:2), por lo que las ondas se funden en calma y estabilidad.',
+    successNote: '¡Excelente! Acabas de experimentar la tensión y el reposo musical.',
+  },
+];
+
+export const MAJOR_MINOR_STEPS: MultiNoteStepDef[] = [
+  {
+    shortName: 'Do Mayor',
+    noteIds: ['C4', 'E4', 'G4'],
+    noteLabels: [
+      { id: 'C4', label: 'Do4' },
+      { id: 'E4', label: 'Mi4' },
+      { id: 'G4', label: 'Sol4' },
+    ],
+    prompt: 'Do Mayor · Presiona Do4, Mi4 y Sol4 juntas (teclas Z + C + B).',
+    detail: 'Observa su sonido brillante, alegre y abierto gracias a la tercera mayor (Mi4).',
+    successNote: '¡Muy bien! Ahora baja solo la nota central medio tono hacia Re#4 (Mi♭).',
+  },
+  {
+    shortName: 'Do menor',
+    noteIds: ['C4', 'D#4', 'G4'],
+    noteLabels: [
+      { id: 'C4', label: 'Do4' },
+      { id: 'D#4', label: 'Re#4 / Mi♭' },
+      { id: 'G4', label: 'Sol4' },
+    ],
+    prompt: 'Do menor · Presiona Do4, Re#4 (Mi♭) y Sol4 juntas (teclas Z + D + B).',
+    detail:
+      'Al bajar únicamente la tercera medio tono (Mi4 → Mi♭4), el acorde cambia por completo hacia una emoción más nostálgica o melancólica.',
+    successNote: '¡Increíble! Ahora escuchas la diferencia entre acordes mayores y menores.',
+  },
+];
+
+export const OCTAVE_STEPS: MultiNoteStepDef[] = [
+  {
+    shortName: 'Octava Do',
+    noteIds: ['C4', 'C5'],
+    noteLabels: [
+      { id: 'C4', label: 'Do4 (261.6 Hz)' },
+      { id: 'C5', label: 'Do5 (523.3 Hz)' },
+    ],
+    prompt: 'La Octava · Presiona Do4 y Do5 al mismo tiempo (teclas Z + Q).',
+    detail:
+      'Aunque una es más grave y la otra más aguda, comparten el nombre "Do" porque Do5 vibra exactamente al doble de frecuencia que Do4 (2:1).',
+    successNote: '¡Perfecto! Do4 y Do5 se funden como una sola voz en dos alturas.',
+  },
+];
+
+export const PROGRESSION_STEPS: MultiNoteStepDef[] = [
+  {
+    shortName: 'Do',
+    noteIds: ['C4', 'E4', 'G4'],
+    noteLabels: [
+      { id: 'C4', label: 'Do4' },
+      { id: 'E4', label: 'Mi4' },
+      { id: 'G4', label: 'Sol4' },
+    ],
+    prompt: 'Acorde 1/4 · Do Mayor (Do4 · Mi4 · Sol4, teclas Z + C + B).',
+    detail: 'El acorde I (casa) abre la progresión con sensación de estabilidad.',
+    successNote: '¡Bien! Ahora sube al quinto grado: Sol Mayor.',
+  },
+  {
+    shortName: 'Sol',
+    noteIds: ['G4', 'B4', 'D5'],
+    noteLabels: [
+      { id: 'G4', label: 'Sol4' },
+      { id: 'B4', label: 'Si4' },
+      { id: 'D5', label: 'Re5' },
+    ],
+    prompt: 'Acorde 2/4 · Sol Mayor (Sol4 · Si4 · Re5, teclas B + M + W).',
+    detail: 'El acorde V genera energía y empuje hacia adelante.',
+    successNote: '¡Excelente! Siguiente acorde: La menor.',
+  },
+  {
+    shortName: 'Lam',
+    noteIds: ['A4', 'C5', 'E5'],
+    noteLabels: [
+      { id: 'A4', label: 'La4' },
+      { id: 'C5', label: 'Do5' },
+      { id: 'E5', label: 'Mi5' },
+    ],
+    prompt: 'Acorde 3/4 · La menor (La4 · Do5 · Mi5, teclas N + Q + E).',
+    detail: 'El acorde vi aporta el giro emotivo clásico de cientos de canciones.',
+    successNote: '¡Genial! Cierra la vuelta con Fa Mayor.',
+  },
+  {
+    shortName: 'Fa',
+    noteIds: ['F4', 'A4', 'C5'],
+    noteLabels: [
+      { id: 'F4', label: 'Fa4' },
+      { id: 'A4', label: 'La4' },
+      { id: 'C5', label: 'Do5' },
+    ],
+    prompt: 'Acorde 4/4 · Fa Mayor (Fa4 · La4 · Do5, teclas V + N + Q).',
+    detail: 'El acorde IV suaviza el camino para volver de nuevo a Do Mayor.',
+    successNote: '¡Lo lograste! Tocaste la progresión pop más famosa (Do → Sol → Lam → Fa).',
+  },
+];
+
+export interface EarIntervalDef {
+  id: string;
+  name: string;
+  semitones: number;
+  kind: 'consonant' | 'dissonant';
+  description: string;
+}
+
+export const EAR_INTERVALS: EarIntervalDef[] = [
+  {
+    id: 'm2',
+    name: 'Segunda Menor',
+    semitones: 1,
+    kind: 'dissonant',
+    description: 'Choque muy cercano y tenso entre dos teclas contiguas.',
+  },
+  {
+    id: 'M2',
+    name: 'Segunda Mayor',
+    semitones: 2,
+    kind: 'dissonant',
+    description: 'Distancia de un tono completo: genera fricción moderada.',
+  },
+  {
+    id: 'm3',
+    name: 'Tercera Menor',
+    semitones: 3,
+    kind: 'consonant',
+    description: 'Consonancia suave, dulce y melancólica.',
+  },
+  {
+    id: 'M3',
+    name: 'Tercera Mayor',
+    semitones: 4,
+    kind: 'consonant',
+    description: 'Consonancia brillante, estable y alegre.',
+  },
+  {
+    id: 'P4',
+    name: 'Cuarta Justa',
+    semitones: 5,
+    kind: 'consonant',
+    description: 'Intervalo limpio, abierto y firme.',
+  },
+  {
+    id: 'TT',
+    name: 'Tritono (Cuarta Aumentada)',
+    semitones: 6,
+    kind: 'dissonant',
+    description: 'Famosa disonancia simétrica muy tensa e inestable.',
+  },
+  {
+    id: 'P5',
+    name: 'Quinta Justa',
+    semitones: 7,
+    kind: 'consonant',
+    description: 'Una de las consonancias más puras y estables (3:2).',
+  },
+  {
+    id: 'M7',
+    name: 'Séptima Mayor',
+    semitones: 11,
+    kind: 'dissonant',
+    description: 'Intervalo amplio que roza la octava y pide resolverse.',
+  },
+  {
+    id: 'P8',
+    name: 'Octava Justa',
+    semitones: 12,
+    kind: 'consonant',
+    description: 'Consonancia perfecta: la misma nota al doble de frecuencia (2:1).',
+  },
+];
+
 
 
