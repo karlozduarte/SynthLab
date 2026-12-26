@@ -141,6 +141,15 @@ export default function App() {
     setIsPlaying((prev) => !prev);
   }, []);
 
+  const handlePlay = useCallback(() => {
+    audioEngine.ensureContext();
+    setIsPlaying(true);
+  }, []);
+
+  const handleStop = useCallback(() => {
+    setIsPlaying(false);
+  }, []);
+
   // Precision lookahead Web Audio drum scheduler
   useEffect(() => {
     if (!isPlaying) {
@@ -349,7 +358,8 @@ export default function App() {
           isPlaying={isPlaying}
           currentStep={currentStep}
           bpm={bpm}
-          onTogglePlay={handleTogglePlay}
+          onPlay={handlePlay}
+          onStop={handleStop}
           onBpmChange={setBpm}
           onToggleStep={handleToggleStep}
           onSetStep={handleSetStep}

@@ -11,7 +11,8 @@ interface DrumSequencerProps {
   isPlaying: boolean;
   currentStep: number;
   bpm: number;
-  onTogglePlay: () => void;
+  onPlay: () => void;
+  onStop: () => void;
   onBpmChange: (bpm: number) => void;
   onToggleStep: (track: DrumTrackId, stepIndex: number) => void;
   onSetStep: (track: DrumTrackId, stepIndex: number, value: boolean) => void;
@@ -24,7 +25,8 @@ export const DrumSequencer: React.FC<DrumSequencerProps> = ({
   isPlaying,
   currentStep,
   bpm,
-  onTogglePlay,
+  onPlay,
+  onStop,
   onBpmChange,
   onToggleStep,
   onSetStep,
@@ -81,28 +83,36 @@ export const DrumSequencer: React.FC<DrumSequencerProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 sm:gap-5">
-          {/* Play / Stop */}
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            className={`inline-flex items-center justify-center gap-2 h-10 px-5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${
-              isPlaying
-                ? 'bg-cyan-400 text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.45)] hover:bg-cyan-300'
-                : 'bg-[#141c2b] border border-cyan-500/60 text-cyan-200 hover:bg-cyan-500/15 hover:border-cyan-400'
-            }`}
-          >
-            {isPlaying ? (
-              <>
-                <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                <span>Stop</span>
-              </>
-            ) : (
-              <>
-                <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
-                <span>Play</span>
-              </>
-            )}
-          </button>
+          {/* Play & Stop */}
+          <div className="flex items-center gap-2 shrink-0" role="group" aria-label="Controles de reproducción">
+            <button
+              type="button"
+              onClick={onPlay}
+              aria-pressed={isPlaying}
+              className={`inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${
+                isPlaying
+                  ? 'bg-cyan-400 text-slate-950 shadow-[0_0_20px_rgba(34,211,238,0.45)] hover:bg-cyan-300'
+                  : 'bg-[#141c2b] border border-cyan-500/60 text-cyan-200 hover:bg-cyan-500/15 hover:border-cyan-400'
+              }`}
+            >
+              <Play className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+              <span>Play</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onStop}
+              disabled={!isPlaying}
+              className={`inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg border text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-400 ${
+                isPlaying
+                  ? 'bg-rose-500/15 border-rose-400/70 text-rose-100 hover:bg-rose-500/25 hover:border-rose-300 cursor-pointer shadow-[0_0_16px_rgba(251,113,133,0.22)]'
+                  : 'bg-[#121824] border-slate-800 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              <Square className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+              <span>Detener</span>
+            </button>
+          </div>
 
           {/* BPM Slider */}
           <div className="flex items-center gap-3 min-w-[210px] sm:min-w-[240px]">
