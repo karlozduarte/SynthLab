@@ -1,0 +1,6 @@
+{
+  "name": "SynthLab",
+  "description": "Estudio interactivo de síntesis musical y caja de ritmos de 16 pasos con Web Audio API nativa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
