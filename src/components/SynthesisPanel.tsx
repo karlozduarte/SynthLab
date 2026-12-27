@@ -98,18 +98,36 @@ export const SynthesisPanel: React.FC<SynthesisPanelProps> = ({
     let width = wrapper.clientWidth;
     let height = wrapper.clientHeight;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let resizeRafId = 0;
 
     const resize = () => {
-      width = wrapper.clientWidth;
-      height = wrapper.clientHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const nextWidth = wrapper.clientWidth;
+      const nextHeight = wrapper.clientHeight;
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const pixelWidth = Math.max(1, Math.floor(nextWidth * nextDpr));
+      const pixelHeight = Math.max(1, Math.floor(nextHeight * nextDpr));
+
+      width = nextWidth;
+      height = nextHeight;
+      dpr = nextDpr;
+
+      if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+        canvas.width = pixelWidth;
+        canvas.height = pixelHeight;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    };
+
+    const scheduleResize = () => {
+      if (resizeRafId) return;
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
+        resize();
+      });
     };
 
     resize();
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(scheduleResize);
     observer.observe(wrapper);
 
     let rafId = 0;
@@ -260,6 +278,9 @@ export const SynthesisPanel: React.FC<SynthesisPanelProps> = ({
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (resizeRafId) {
+        window.cancelAnimationFrame(resizeRafId);
+      }
       observer.disconnect();
     };
   }, []);
@@ -422,7 +443,7 @@ export const SynthesisPanel: React.FC<SynthesisPanelProps> = ({
                   ? 'Osciloscopio apagado durante la Lección 11'
                   : 'Osciloscopio en tiempo real'
               }
-              className="block w-full h-full"
+              className="absolute inset-0 block w-full h-full"
             />
             <div className="pointer-events-none absolute top-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-mono text-slate-500">
               <span>Osciloscopio</span>
