@@ -216,6 +216,50 @@ class SynthAudioEngine {
     });
   }
 
+  public playSequentialInterval(freq1: number, freq2: number): void {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const baseTime = ctx.currentTime + 0.04;
+
+    // Note 1 plays first, followed cleanly by Note 2 0.58s later
+    const sequence = [
+      { freq: freq1, start: baseTime, duration: 0.52 },
+      { freq: freq2, start: baseTime + 0.58, duration: 0.68 },
+    ];
+
+    for (const item of sequence) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(item.freq, item.start);
+
+      gain.gain.setValueAtTime(0.0001, item.start);
+      gain.gain.linearRampToValueAtTime(0.28, item.start + 0.025);
+      gain.gain.setValueAtTime(0.24, item.start + item.duration * 0.55);
+      gain.gain.exponentialRampToValueAtTime(0.0001, item.start + item.duration);
+
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(item.start);
+      osc.stop(item.start + item.duration + 0.04);
+
+      // Gentle triangle overtone for clear pitch perception
+      const over = ctx.createOscillator();
+      const overGain = ctx.createGain();
+      over.type = 'triangle';
+      over.frequency.setValueAtTime(item.freq, item.start);
+
+      overGain.gain.setValueAtTime(0.0001, item.start);
+      overGain.gain.linearRampToValueAtTime(0.07, item.start + 0.025);
+      overGain.gain.exponentialRampToValueAtTime(0.0001, item.start + item.duration * 0.9);
+
+      over.connect(overGain);
+      overGain.connect(this.masterGain);
+      over.start(item.start);
+      over.stop(item.start + item.duration + 0.04);
+    }
+  }
+
   public noteOn(noteId: string, frequency: number, params: SynthParams): void {
     const ctx = this.ensureContext();
     if (!this.synthGain) return;

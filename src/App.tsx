@@ -31,10 +31,12 @@ import {
 import { DrumSequencer } from './components/DrumSequencer';
 import {
   MusicProfessor,
+  type DirectionChallengeState,
   type EarChallengeState,
   type LessonState,
   type MaestroMode,
   type QuizState,
+  type StepChallengeState,
 } from './components/MusicProfessor';
 import type { StaffNoteTone } from './components/MusicStaff';
 import { PianoKeyboard } from './components/PianoKeyboard';
@@ -71,6 +73,47 @@ const INITIAL_EAR_CHALLENGE: EarChallengeState = {
   streak: 0,
   feedbackText: '',
 };
+
+const INITIAL_STEP_CHALLENGE: StepChallengeState = {
+  notes: [],
+  semitones: null,
+  status: 'waiting',
+  score: 0,
+  streak: 0,
+  feedbackText: '',
+};
+
+function generateStepRound(): { notes: PianoNote[]; semitones: 1 | 2 } {
+  const semitones: 1 | 2 = Math.random() < 0.5 ? 1 : 2;
+  const maxRootMidi = 83 - semitones; // Stay within C4 (60) to B5 (83)
+  const rootMidi = 60 + Math.floor(Math.random() * (maxRootMidi - 60 + 1));
+  const note1 = NOTE_BY_MIDI.get(rootMidi) ?? PIANO_NOTES[0];
+  const note2 = NOTE_BY_MIDI.get(rootMidi + semitones) ?? PIANO_NOTES[semitones];
+  return { notes: [note1, note2], semitones };
+}
+
+const INITIAL_DIRECTION_CHALLENGE: DirectionChallengeState = {
+  notes: [],
+  direction: null,
+  status: 'waiting',
+  score: 0,
+  streak: 0,
+  feedbackText: '',
+};
+
+function generateDirectionRound(): { notes: PianoNote[]; direction: 'higher' | 'lower' } {
+  const midi1 = 60 + Math.floor(Math.random() * 24);
+  let midi2 = 60 + Math.floor(Math.random() * 24);
+  while (midi2 === midi1) {
+    midi2 = 60 + Math.floor(Math.random() * 24);
+  }
+  const note1 = NOTE_BY_MIDI.get(midi1) ?? PIANO_NOTES[0];
+  const note2 = NOTE_BY_MIDI.get(midi2) ?? PIANO_NOTES[12];
+  return {
+    notes: [note1, note2],
+    direction: midi2 > midi1 ? 'higher' : 'lower',
+  };
+}
 
 function getMultiNoteSteps(lessonId: TheoryLessonId): MultiNoteStepDef[] | null {
   switch (lessonId) {
@@ -146,6 +189,10 @@ export default function App() {
   const [quiz, setQuiz] = useState<QuizState>(INITIAL_QUIZ);
   const [lesson, setLesson] = useState<LessonState>(INITIAL_LESSON);
   const [earChallenge, setEarChallenge] = useState<EarChallengeState>(INITIAL_EAR_CHALLENGE);
+  const [stepChallenge, setStepChallenge] = useState<StepChallengeState>(INITIAL_STEP_CHALLENGE);
+  const [directionChallenge, setDirectionChallenge] = useState<DirectionChallengeState>(
+    INITIAL_DIRECTION_CHALLENGE
+  );
   const [feedbackNotes, setFeedbackNotes] = useState<Record<string, 'correct' | 'wrong'>>({});
   const [midiCount, setMidiCount] = useState<number>(0);
 
@@ -160,6 +207,8 @@ export default function App() {
   const quizRef = useRef<QuizState>(quiz);
   const lessonRef = useRef<LessonState>(lesson);
   const earChallengeRef = useRef<EarChallengeState>(earChallenge);
+  const stepChallengeRef = useRef<StepChallengeState>(stepChallenge);
+  const directionChallengeRef = useRef<DirectionChallengeState>(directionChallenge);
 
   const quizTimerRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
@@ -190,6 +239,14 @@ export default function App() {
   useEffect(() => {
     earChallengeRef.current = earChallenge;
   }, [earChallenge]);
+
+  useEffect(() => {
+    stepChallengeRef.current = stepChallenge;
+  }, [stepChallenge]);
+
+  useEffect(() => {
+    directionChallengeRef.current = directionChallenge;
+  }, [directionChallenge]);
 
   useEffect(() => {
     waveformRef.current = waveform;
@@ -485,6 +542,30 @@ export default function App() {
     audioEngine.playInterval(round.notes[0].frequency, round.notes[1].frequency);
   }, []);
 
+  const startNewStepRound = useCallback(() => {
+    const round = generateStepRound();
+    setStepChallenge((prev) => ({
+      ...prev,
+      notes: round.notes,
+      semitones: round.semitones,
+      status: 'waiting',
+      feedbackText: '',
+    }));
+    audioEngine.playSequentialInterval(round.notes[0].frequency, round.notes[1].frequency);
+  }, []);
+
+  const startNewDirectionRound = useCallback(() => {
+    const round = generateDirectionRound();
+    setDirectionChallenge((prev) => ({
+      ...prev,
+      notes: round.notes,
+      direction: round.direction,
+      status: 'waiting',
+      feedbackText: '',
+    }));
+    audioEngine.playSequentialInterval(round.notes[0].frequency, round.notes[1].frequency);
+  }, []);
+
   const handleMaestroModeChange = useCallback(
     (nextMode: MaestroMode) => {
       if (quizTimerRef.current !== null) {
@@ -503,9 +584,16 @@ export default function App() {
         }));
       } else if (nextMode === 'lessons' && lessonRef.current.lessonId === 'ear-challenge') {
         startNewEarRound();
+      } else if (nextMode === 'lessons' && lessonRef.current.lessonId === 'ear-step-challenge') {
+        startNewStepRound();
+      } else if (
+        nextMode === 'lessons' &&
+        lessonRef.current.lessonId === 'ear-direction-challenge'
+      ) {
+        startNewDirectionRound();
       }
     },
-    [startNewEarRound]
+    [startNewEarRound, startNewStepRound, startNewDirectionRound]
   );
 
   const handleSkipQuizNote = useCallback(() => {
@@ -534,9 +622,13 @@ export default function App() {
       });
       if (lessonId === 'ear-challenge') {
         startNewEarRound();
+      } else if (lessonId === 'ear-step-challenge') {
+        startNewStepRound();
+      } else if (lessonId === 'ear-direction-challenge') {
+        startNewDirectionRound();
       }
     },
-    [startNewEarRound]
+    [startNewEarRound, startNewStepRound, startNewDirectionRound]
   );
 
   const handleResetLesson = useCallback(() => {
@@ -608,6 +700,108 @@ export default function App() {
     setFeedbackNotes({});
     startNewEarRound(earChallengeRef.current.interval?.id);
   }, [startNewEarRound]);
+
+  const handleReplayStepInterval = useCallback(() => {
+    const current = stepChallengeRef.current;
+    if (current.notes.length === 2) {
+      audioEngine.playSequentialInterval(current.notes[0].frequency, current.notes[1].frequency);
+    } else {
+      startNewStepRound();
+    }
+  }, [startNewStepRound]);
+
+  const handleAnswerStepChallenge = useCallback(
+    (choice: 1 | 2) => {
+      const current = stepChallengeRef.current;
+      if (!current.semitones || current.notes.length !== 2 || current.status !== 'waiting') {
+        return;
+      }
+
+      const [n1, n2] = current.notes;
+      const isCorrect = current.semitones === choice;
+      const pairText = `${n1.spanishName} → ${n2.spanishName}`;
+      const intervalName =
+        current.semitones === 1
+          ? 'un semitono (teclas contiguas)'
+          : 'un tono completo (2 semitonos, 1 tecla en medio)';
+
+      if (isCorrect) {
+        audioEngine.playSuccessChord();
+        flashKeyFeedback({ [n1.id]: 'correct', [n2.id]: 'correct' }, 1100);
+        setStepChallenge((prev) => ({
+          ...prev,
+          status: 'correct',
+          score: prev.score + 1,
+          streak: prev.streak + 1,
+          feedbackText: `¡Correcto! De ${pairText} subió ${intervalName}.`,
+        }));
+      } else {
+        flashKeyFeedback({ [n1.id]: 'wrong', [n2.id]: 'wrong' }, 1100);
+        setStepChallenge((prev) => ({
+          ...prev,
+          status: 'wrong',
+          streak: 0,
+          feedbackText: `De ${pairText} en realidad subió ${intervalName}.`,
+        }));
+      }
+    },
+    [flashKeyFeedback]
+  );
+
+  const handleNextStepChallenge = useCallback(() => {
+    setFeedbackNotes({});
+    startNewStepRound();
+  }, [startNewStepRound]);
+
+  const handleReplayDirectionInterval = useCallback(() => {
+    const current = directionChallengeRef.current;
+    if (current.notes.length === 2) {
+      audioEngine.playSequentialInterval(current.notes[0].frequency, current.notes[1].frequency);
+    } else {
+      startNewDirectionRound();
+    }
+  }, [startNewDirectionRound]);
+
+  const handleAnswerDirectionChallenge = useCallback(
+    (choice: 'higher' | 'lower') => {
+      const current = directionChallengeRef.current;
+      if (!current.direction || current.notes.length !== 2 || current.status !== 'waiting') {
+        return;
+      }
+
+      const [n1, n2] = current.notes;
+      const isCorrect = current.direction === choice;
+      const pairText = `${n1.spanishName} → ${n2.spanishName}`;
+      const directionLabel = current.direction === 'higher' ? 'más alta (↑)' : 'más baja (↓)';
+      const semitoneDiff = Math.abs(n2.midi - n1.midi);
+
+      if (isCorrect) {
+        audioEngine.playSuccessChord();
+        flashKeyFeedback({ [n1.id]: 'correct', [n2.id]: 'correct' }, 1100);
+        setDirectionChallenge((prev) => ({
+          ...prev,
+          status: 'correct',
+          score: prev.score + 1,
+          streak: prev.streak + 1,
+          feedbackText: `¡Correcto! En ${pairText}, la segunda nota es ${directionLabel} (${semitoneDiff} semitono${semitoneDiff === 1 ? '' : 's'}).`,
+        }));
+      } else {
+        flashKeyFeedback({ [n1.id]: 'wrong', [n2.id]: 'wrong' }, 1100);
+        setDirectionChallenge((prev) => ({
+          ...prev,
+          status: 'wrong',
+          streak: 0,
+          feedbackText: `En ${pairText}, la segunda nota era ${directionLabel} (${semitoneDiff} semitono${semitoneDiff === 1 ? '' : 's'}).`,
+        }));
+      }
+    },
+    [flashKeyFeedback]
+  );
+
+  const handleNextDirectionChallenge = useCallback(() => {
+    setFeedbackNotes({});
+    startNewDirectionRound();
+  }, [startNewDirectionRound]);
 
   // Web MIDI listener
   useEffect(() => {
@@ -850,6 +1044,22 @@ export default function App() {
       staffNotes = earChallenge.notes;
       staffTone = earChallenge.status === 'correct' ? 'correct' : 'wrong';
     }
+  } else if (maestroMode === 'lessons' && lesson.lessonId === 'ear-step-challenge') {
+    if (stepChallenge.status === 'waiting') {
+      staffNotes = [];
+      staffTone = 'live';
+    } else {
+      staffNotes = stepChallenge.notes;
+      staffTone = stepChallenge.status === 'correct' ? 'correct' : 'wrong';
+    }
+  } else if (maestroMode === 'lessons' && lesson.lessonId === 'ear-direction-challenge') {
+    if (directionChallenge.status === 'waiting') {
+      staffNotes = [];
+      staffTone = 'live';
+    } else {
+      staffNotes = directionChallenge.notes;
+      staffTone = directionChallenge.status === 'correct' ? 'correct' : 'wrong';
+    }
   } else if (maestroMode === 'lessons' && lesson.completed && lastDisplayedNotes.length > 0) {
     staffTone = 'correct';
   }
@@ -934,6 +1144,8 @@ export default function App() {
           quiz={quiz}
           lesson={lesson}
           earChallenge={earChallenge}
+          stepChallenge={stepChallenge}
+          directionChallenge={directionChallenge}
           activeNotes={activeNotes}
           midiCount={midiCount}
           onSkipQuizNote={handleSkipQuizNote}
@@ -943,6 +1155,12 @@ export default function App() {
           onReplayEarInterval={handleReplayEarInterval}
           onAnswerEarChallenge={handleAnswerEarChallenge}
           onNextEarChallenge={handleNextEarChallenge}
+          onReplayStepInterval={handleReplayStepInterval}
+          onAnswerStepChallenge={handleAnswerStepChallenge}
+          onNextStepChallenge={handleNextStepChallenge}
+          onReplayDirectionInterval={handleReplayDirectionInterval}
+          onAnswerDirectionChallenge={handleAnswerDirectionChallenge}
+          onNextDirectionChallenge={handleNextDirectionChallenge}
         />
 
         <SynthesisPanel
@@ -952,6 +1170,11 @@ export default function App() {
           onAttackChange={setAttack}
           release={release}
           onReleaseChange={setRelease}
+          oscilloscopeDisabled={
+            maestroMode === 'lessons' &&
+            lesson.lessonId === 'ear-direction-challenge' &&
+            directionChallenge.status === 'waiting'
+          }
         />
 
         <DrumSequencer

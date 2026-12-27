@@ -406,7 +406,9 @@ export type TheoryLessonId =
   | 'major-vs-minor'
   | 'the-octave'
   | 'first-progression'
-  | 'ear-challenge';
+  | 'ear-challenge'
+  | 'ear-step-challenge'
+  | 'ear-direction-challenge';
 
 export interface TheoryLessonMeta {
   id: TheoryLessonId;
@@ -469,6 +471,18 @@ export const THEORY_LESSONS: TheoryLessonMeta[] = [
     shortTitle: 'Lección 9: Reto de Oído',
     title: 'Lección 9: Reto de Oído (Consonante o Disonante)',
     description: 'Escucha dos notas al azar e identifica si suenan estables o tensas.',
+  },
+  {
+    id: 'ear-step-challenge',
+    shortTitle: 'Lección 10: Semitono vs. Tono',
+    title: 'Lección 10: Reto de Oído (Semitono vs. Tono)',
+    description: 'Escucha dos notas en secuencia e identifica si subió un semitono o un tono.',
+  },
+  {
+    id: 'ear-direction-challenge',
+    shortTitle: 'Lección 11: ¿Más alta o más baja?',
+    title: 'Lección 11: Reto de Oído (¿Más alta o más baja?)',
+    description: 'Escucha dos notas en secuencia e identifica si la segunda sube o baja.',
   },
 ];
 

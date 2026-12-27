@@ -53,6 +53,24 @@ export interface EarChallengeState {
   feedbackText: string;
 }
 
+export interface StepChallengeState {
+  notes: PianoNote[];
+  semitones: 1 | 2 | null;
+  status: 'waiting' | 'correct' | 'wrong';
+  score: number;
+  streak: number;
+  feedbackText: string;
+}
+
+export interface DirectionChallengeState {
+  notes: PianoNote[];
+  direction: 'higher' | 'lower' | null;
+  status: 'waiting' | 'correct' | 'wrong';
+  score: number;
+  streak: number;
+  feedbackText: string;
+}
+
 interface MusicProfessorProps {
   mode: MaestroMode;
   onModeChange: (mode: MaestroMode) => void;
@@ -61,6 +79,8 @@ interface MusicProfessorProps {
   quiz: QuizState;
   lesson: LessonState;
   earChallenge: EarChallengeState;
+  stepChallenge: StepChallengeState;
+  directionChallenge: DirectionChallengeState;
   activeNotes: Set<string>;
   midiCount: number;
   onSkipQuizNote: () => void;
@@ -70,6 +90,12 @@ interface MusicProfessorProps {
   onReplayEarInterval: () => void;
   onAnswerEarChallenge: (choice: 'consonant' | 'dissonant') => void;
   onNextEarChallenge: () => void;
+  onReplayStepInterval: () => void;
+  onAnswerStepChallenge: (choice: 1 | 2) => void;
+  onNextStepChallenge: () => void;
+  onReplayDirectionInterval: () => void;
+  onAnswerDirectionChallenge: (choice: 'higher' | 'lower') => void;
+  onNextDirectionChallenge: () => void;
 }
 
 const SCALE_LABELS = ['Do4', 'Re4', 'Mi4', 'Fa4', 'Sol4', 'La4', 'Si4', 'Do5'];
@@ -102,6 +128,8 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
   quiz,
   lesson,
   earChallenge,
+  stepChallenge,
+  directionChallenge,
   activeNotes,
   midiCount,
   onSkipQuizNote,
@@ -111,6 +139,12 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
   onReplayEarInterval,
   onAnswerEarChallenge,
   onNextEarChallenge,
+  onReplayStepInterval,
+  onAnswerStepChallenge,
+  onNextStepChallenge,
+  onReplayDirectionInterval,
+  onAnswerDirectionChallenge,
+  onNextDirectionChallenge,
 }) => {
   const currentLessonMeta =
     THEORY_LESSONS.find((item) => item.id === lesson.lessonId) ?? THEORY_LESSONS[0];
@@ -215,12 +249,27 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
           stepLabel: 'Mini-juego auditivo',
           prompt: 'Escucha las dos notas y decide si suenan consonantes o disonantes.',
         };
+
+      case 'ear-step-challenge':
+        return {
+          stepLabel: 'Mini-juego auditivo',
+          prompt: 'Escucha dos notas seguidas y elige si subió un semitono o un tono.',
+        };
+
+      case 'ear-direction-challenge':
+        return {
+          stepLabel: 'Mini-juego auditivo',
+          prompt: 'Escucha dos notas seguidas e identifica si la segunda es más alta o más baja.',
+        };
     }
   };
 
   const lessonInfo = getLessonContent();
   const isEarLesson = mode === 'lessons' && lesson.lessonId === 'ear-challenge';
-  const isLastLesson = lesson.lessonId === 'ear-challenge';
+  const isStepEarLesson = mode === 'lessons' && lesson.lessonId === 'ear-step-challenge';
+  const isDirectionEarLesson = mode === 'lessons' && lesson.lessonId === 'ear-direction-challenge';
+  const isAnyEarLesson = isEarLesson || isStepEarLesson || isDirectionEarLesson;
+  const isLastLesson = lesson.lessonId === 'ear-direction-challenge';
 
   return (
     <section
@@ -397,12 +446,20 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
             <MusicStaff
               notes={staffNotes}
               tone={staffTone}
-              hideLabels={isEarLesson && earChallenge.status === 'waiting'}
-              showMnemonic={!isEarLesson}
+              hideLabels={
+                (isEarLesson && earChallenge.status === 'waiting') ||
+                (isStepEarLesson && stepChallenge.status === 'waiting') ||
+                (isDirectionEarLesson && directionChallenge.status === 'waiting')
+              }
+              showMnemonic={!isAnyEarLesson}
               emptyPrompt={
                 isEarLesson
                   ? 'Escucha las dos notas y elige si suenan consonantes o disonantes'
-                  : 'Sigue las teclas iluminadas en dorado en el piano'
+                  : isStepEarLesson
+                    ? 'Escucha las dos notas seguidas y elige semitono o tono'
+                    : isDirectionEarLesson
+                      ? 'Escucha las dos notas e identifica si la segunda es más alta o más baja'
+                      : 'Sigue las teclas iluminadas en dorado en el piano'
               }
             />
           </div>
@@ -421,7 +478,11 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
                   <span className="font-mono tabular-nums text-[11px] text-amber-300">
                     {isEarLesson
                       ? `Aciertos: ${earChallenge.score} · Racha: ${earChallenge.streak}`
-                      : lessonInfo.stepLabel}
+                      : isStepEarLesson
+                        ? `Aciertos: ${stepChallenge.score} · Racha: ${stepChallenge.streak}`
+                        : isDirectionEarLesson
+                          ? `Aciertos: ${directionChallenge.score} · Racha: ${directionChallenge.streak}`
+                          : lessonInfo.stepLabel}
                   </span>
                 </div>
                 <select
@@ -445,7 +506,7 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
               </div>
 
               {/* Standard Guided Lessons (1–8) */}
-              {!isEarLesson && (
+              {!isAnyEarLesson && (
                 <>
                   <div className="pt-0.5">
                     <p className="text-xs font-semibold text-slate-100 leading-snug">
@@ -665,15 +726,123 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
                   )}
                 </div>
               )}
+
+              {/* Lesson 10: Reto de Oído (Semitono vs. Tono en secuencia) */}
+              {isStepEarLesson && (
+                <div className="flex flex-col gap-2.5 pt-0.5">
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Escucha dos notas en secuencia (primera al azar) y elige cuánto subió la segunda.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={stepChallenge.status !== 'waiting'}
+                      onClick={() => onAnswerStepChallenge(1)}
+                      className={`h-11 px-3 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+                        stepChallenge.status === 'waiting'
+                          ? 'bg-cyan-500/12 border-cyan-400/55 text-cyan-100 hover:bg-cyan-500/25 hover:border-cyan-300 cursor-pointer'
+                          : 'bg-[#121824] border-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Semitono (+1 tecla)
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={stepChallenge.status !== 'waiting'}
+                      onClick={() => onAnswerStepChallenge(2)}
+                      className={`h-11 px-3 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+                        stepChallenge.status === 'waiting'
+                          ? 'bg-amber-500/12 border-amber-400/55 text-amber-100 hover:bg-amber-500/25 hover:border-amber-300 cursor-pointer'
+                          : 'bg-[#121824] border-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Tono (+2 teclas)
+                    </button>
+                  </div>
+
+                  {stepChallenge.status === 'correct' && (
+                    <div className="flex items-start gap-2 rounded-lg bg-emerald-500/12 border border-emerald-400/45 px-3 py-2 text-xs text-emerald-200 leading-snug">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{stepChallenge.feedbackText}</span>
+                    </div>
+                  )}
+
+                  {stepChallenge.status === 'wrong' && (
+                    <div className="flex items-start gap-2 rounded-lg bg-rose-500/12 border border-rose-400/45 px-3 py-2 text-xs text-rose-200 leading-snug">
+                      <XCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{stepChallenge.feedbackText}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Lesson 11: Reto de Oído (¿Más alta o más baja?) */}
+              {isDirectionEarLesson && (
+                <div className="flex flex-col gap-2.5 pt-0.5">
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Escucha dos notas al azar en secuencia e identifica si la segunda suena más alta o más baja que la primera.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={directionChallenge.status !== 'waiting'}
+                      onClick={() => onAnswerDirectionChallenge('higher')}
+                      className={`h-11 px-3 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+                        directionChallenge.status === 'waiting'
+                          ? 'bg-emerald-500/12 border-emerald-400/55 text-emerald-100 hover:bg-emerald-500/25 hover:border-emerald-300 cursor-pointer'
+                          : 'bg-[#121824] border-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Más alta (↑)
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={directionChallenge.status !== 'waiting'}
+                      onClick={() => onAnswerDirectionChallenge('lower')}
+                      className={`h-11 px-3 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+                        directionChallenge.status === 'waiting'
+                          ? 'bg-cyan-500/12 border-cyan-400/55 text-cyan-100 hover:bg-cyan-500/25 hover:border-cyan-300 cursor-pointer'
+                          : 'bg-[#121824] border-slate-800 text-slate-500 cursor-not-allowed'
+                      }`}
+                    >
+                      Más baja (↓)
+                    </button>
+                  </div>
+
+                  {directionChallenge.status === 'correct' && (
+                    <div className="flex items-start gap-2 rounded-lg bg-emerald-500/12 border border-emerald-400/45 px-3 py-2 text-xs text-emerald-200 leading-snug">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{directionChallenge.feedbackText}</span>
+                    </div>
+                  )}
+
+                  {directionChallenge.status === 'wrong' && (
+                    <div className="flex items-start gap-2 rounded-lg bg-rose-500/12 border border-rose-400/45 px-3 py-2 text-xs text-rose-200 leading-snug">
+                      <XCircle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{directionChallenge.feedbackText}</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Footer Actions */}
             <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-              {isEarLesson ? (
+              {isAnyEarLesson ? (
                 <>
                   <button
                     type="button"
-                    onClick={onReplayEarInterval}
+                    onClick={
+                      isDirectionEarLesson
+                        ? onReplayDirectionInterval
+                        : isStepEarLesson
+                          ? onReplayStepInterval
+                          : onReplayEarInterval
+                    }
                     className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#141c2b] border border-cyan-500/50 text-xs font-medium text-cyan-200 hover:bg-cyan-500/15 hover:border-cyan-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -682,7 +851,13 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
 
                   <button
                     type="button"
-                    onClick={onNextEarChallenge}
+                    onClick={
+                      isDirectionEarLesson
+                        ? onNextDirectionChallenge
+                        : isStepEarLesson
+                          ? onNextStepChallenge
+                          : onNextEarChallenge
+                    }
                     className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-amber-400 text-slate-950 text-xs font-semibold hover:bg-amber-300 transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <span>Siguiente reto</span>

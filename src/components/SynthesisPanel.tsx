@@ -9,6 +9,7 @@ interface SynthesisPanelProps {
   onAttackChange: (attack: number) => void;
   release: number;
   onReleaseChange: (release: number) => void;
+  oscilloscopeDisabled?: boolean;
 }
 
 const WaveformGlyph: React.FC<{ type: WaveformType; active: boolean }> = ({ type, active }) => {
@@ -76,9 +77,15 @@ export const SynthesisPanel: React.FC<SynthesisPanelProps> = ({
   onAttackChange,
   release,
   onReleaseChange,
+  oscilloscopeDisabled = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const disabledRef = useRef<boolean>(oscilloscopeDisabled);
+
+  useEffect(() => {
+    disabledRef.current = oscilloscopeDisabled;
+  }, [oscilloscopeDisabled]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -156,6 +163,21 @@ export const SynthesisPanel: React.FC<SynthesisPanelProps> = ({
 
     const render = () => {
       drawGrid();
+
+      if (disabledRef.current) {
+        const midY = height / 2;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(100, 116, 139, 0.35)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(0, midY);
+        ctx.lineTo(width, midY);
+        ctx.stroke();
+        ctx.restore();
+        rafId = window.requestAnimationFrame(render);
+        return;
+      }
 
       const analyser = audioEngine.getAnalyser();
       let rms = 0;
@@ -395,13 +417,26 @@ export const SynthesisPanel: React.FC<SynthesisPanelProps> = ({
           >
             <canvas
               ref={canvasRef}
-              aria-label="Osciloscopio en tiempo real"
+              aria-label={
+                oscilloscopeDisabled
+                  ? 'Osciloscopio apagado durante la Lección 11'
+                  : 'Osciloscopio en tiempo real'
+              }
               className="block w-full h-full"
             />
             <div className="pointer-events-none absolute top-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-mono text-slate-500">
               <span>Osciloscopio</span>
-              <span className="text-cyan-400/80 capitalize">{waveform}</span>
+              <span className={oscilloscopeDisabled ? 'text-slate-500' : 'text-cyan-400/80 capitalize'}>
+                {oscilloscopeDisabled ? 'Apagado' : waveform}
+              </span>
             </div>
+            {oscilloscopeDisabled && (
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#05080d]/65">
+                <span className="text-xs font-mono text-slate-400 px-3 text-center">
+                  Osciloscopio desactivado durante el reto de oído
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </div>
