@@ -32,6 +32,8 @@ import { DrumSequencer } from './components/DrumSequencer';
 import {
   MusicProfessor,
   type DirectionChallengeState,
+  type DirectionDifficulty,
+  type DirectionErrorRecord,
   type EarChallengeState,
   type LessonState,
   type MaestroMode,
@@ -92,26 +94,65 @@ function generateStepRound(): { notes: PianoNote[]; semitones: 1 | 2 } {
   return { notes: [note1, note2], semitones };
 }
 
+const DIRECTION_ERRORS_STORAGE_KEY = 'synthlab_direction_errors_v1';
+
+function loadDirectionErrors(): DirectionErrorRecord[] {
+  try {
+    const raw = window.localStorage.getItem(DIRECTION_ERRORS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as DirectionErrorRecord[]) : [];
+  } catch {
+    return [];
+  }
+}
+
 const INITIAL_DIRECTION_CHALLENGE: DirectionChallengeState = {
   notes: [],
   direction: null,
+  difficulty: 'easy',
   status: 'waiting',
   score: 0,
+  attempts: 0,
   streak: 0,
   feedbackText: '',
+  errorLog: [],
 };
 
-function generateDirectionRound(): { notes: PianoNote[]; direction: 'higher' | 'lower' } {
-  const midi1 = 60 + Math.floor(Math.random() * 24);
-  let midi2 = 60 + Math.floor(Math.random() * 24);
-  while (midi2 === midi1) {
-    midi2 = 60 + Math.floor(Math.random() * 24);
+function generateDirectionRound(difficulty: DirectionDifficulty): {
+  notes: PianoNote[];
+  direction: 'higher' | 'lower';
+} {
+  let minDist = 7;
+  let maxDist = 18;
+  if (difficulty === 'medium') {
+    minDist = 2;
+    maxDist = 5;
+  } else if (difficulty === 'hard') {
+    minDist = 1;
+    maxDist = 1;
   }
+
+  const distance = minDist + Math.floor(Math.random() * (maxDist - minDist + 1));
+  const direction: 'higher' | 'lower' = Math.random() < 0.5 ? 'higher' : 'lower';
+
+  let midi1: number;
+  let midi2: number;
+  if (direction === 'higher') {
+    const maxStart = 83 - distance;
+    midi1 = 60 + Math.floor(Math.random() * (maxStart - 60 + 1));
+    midi2 = midi1 + distance;
+  } else {
+    const minStart = 60 + distance;
+    midi1 = minStart + Math.floor(Math.random() * (83 - minStart + 1));
+    midi2 = midi1 - distance;
+  }
+
   const note1 = NOTE_BY_MIDI.get(midi1) ?? PIANO_NOTES[0];
   const note2 = NOTE_BY_MIDI.get(midi2) ?? PIANO_NOTES[12];
   return {
     notes: [note1, note2],
-    direction: midi2 > midi1 ? 'higher' : 'lower',
+    direction,
   };
 }
 
@@ -190,9 +231,10 @@ export default function App() {
   const [lesson, setLesson] = useState<LessonState>(INITIAL_LESSON);
   const [earChallenge, setEarChallenge] = useState<EarChallengeState>(INITIAL_EAR_CHALLENGE);
   const [stepChallenge, setStepChallenge] = useState<StepChallengeState>(INITIAL_STEP_CHALLENGE);
-  const [directionChallenge, setDirectionChallenge] = useState<DirectionChallengeState>(
-    INITIAL_DIRECTION_CHALLENGE
-  );
+  const [directionChallenge, setDirectionChallenge] = useState<DirectionChallengeState>(() => ({
+    ...INITIAL_DIRECTION_CHALLENGE,
+    errorLog: loadDirectionErrors(),
+  }));
   const [feedbackNotes, setFeedbackNotes] = useState<Record<string, 'correct' | 'wrong'>>({});
   const [midiCount, setMidiCount] = useState<number>(0);
 
@@ -247,6 +289,21 @@ export default function App() {
   useEffect(() => {
     directionChallengeRef.current = directionChallenge;
   }, [directionChallenge]);
+
+  useEffect(() => {
+    try {
+      if (directionChallenge.errorLog.length === 0) {
+        window.localStorage.removeItem(DIRECTION_ERRORS_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(
+          DIRECTION_ERRORS_STORAGE_KEY,
+          JSON.stringify(directionChallenge.errorLog)
+        );
+      }
+    } catch {
+      // Ignore storage quota or privacy-mode errors
+    }
+  }, [directionChallenge.errorLog]);
 
   useEffect(() => {
     waveformRef.current = waveform;
@@ -554,10 +611,12 @@ export default function App() {
     audioEngine.playSequentialInterval(round.notes[0].frequency, round.notes[1].frequency);
   }, []);
 
-  const startNewDirectionRound = useCallback(() => {
-    const round = generateDirectionRound();
+  const startNewDirectionRound = useCallback((overrideDifficulty?: DirectionDifficulty) => {
+    const difficulty = overrideDifficulty ?? directionChallengeRef.current.difficulty;
+    const round = generateDirectionRound(difficulty);
     setDirectionChallenge((prev) => ({
       ...prev,
+      difficulty,
       notes: round.notes,
       direction: round.direction,
       status: 'waiting',
@@ -782,16 +841,32 @@ export default function App() {
           ...prev,
           status: 'correct',
           score: prev.score + 1,
+          attempts: prev.attempts + 1,
           streak: prev.streak + 1,
           feedbackText: `¡Correcto! En ${pairText}, la segunda nota es ${directionLabel} (${semitoneDiff} semitono${semitoneDiff === 1 ? '' : 's'}).`,
         }));
       } else {
         flashKeyFeedback({ [n1.id]: 'wrong', [n2.id]: 'wrong' }, 1100);
+        const errorRecord: DirectionErrorRecord = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          note1Id: n1.id,
+          note2Id: n2.id,
+          note1Name: n1.spanishName,
+          note2Name: n2.spanishName,
+          freq1: n1.frequency,
+          freq2: n2.frequency,
+          semitones: semitoneDiff,
+          direction: current.direction,
+          difficulty: current.difficulty,
+          timestamp: Date.now(),
+        };
         setDirectionChallenge((prev) => ({
           ...prev,
           status: 'wrong',
+          attempts: prev.attempts + 1,
           streak: 0,
-          feedbackText: `En ${pairText}, la segunda nota era ${directionLabel} (${semitoneDiff} semitono${semitoneDiff === 1 ? '' : 's'}).`,
+          feedbackText: `En ${pairText}, la segunda nota era ${directionLabel} (${semitoneDiff} semitono${semitoneDiff === 1 ? '' : 's'}). Frecuencias: ${n1.spanishName} = ${n1.frequency.toFixed(1)} Hz · ${n2.spanishName} = ${n2.frequency.toFixed(1)} Hz.`,
+          errorLog: [errorRecord, ...prev.errorLog],
         }));
       }
     },
@@ -802,6 +877,21 @@ export default function App() {
     setFeedbackNotes({});
     startNewDirectionRound();
   }, [startNewDirectionRound]);
+
+  const handleDirectionDifficultyChange = useCallback(
+    (difficulty: DirectionDifficulty) => {
+      setFeedbackNotes({});
+      startNewDirectionRound(difficulty);
+    },
+    [startNewDirectionRound]
+  );
+
+  const handleClearDirectionErrors = useCallback(() => {
+    setDirectionChallenge((prev) => ({
+      ...prev,
+      errorLog: [],
+    }));
+  }, []);
 
   // Web MIDI listener
   useEffect(() => {
@@ -1161,6 +1251,8 @@ export default function App() {
           onReplayDirectionInterval={handleReplayDirectionInterval}
           onAnswerDirectionChallenge={handleAnswerDirectionChallenge}
           onNextDirectionChallenge={handleNextDirectionChallenge}
+          onDirectionDifficultyChange={handleDirectionDifficultyChange}
+          onClearDirectionErrors={handleClearDirectionErrors}
         />
 
         <SynthesisPanel

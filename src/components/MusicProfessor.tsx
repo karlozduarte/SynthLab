@@ -1,13 +1,16 @@
 import React from 'react';
 import {
   ArrowRight,
+  BarChart3,
   BookOpen,
   CheckCircle2,
   GraduationCap,
   HelpCircle,
   Music,
   RotateCcw,
+  Trash2,
   Volume2,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -62,13 +65,32 @@ export interface StepChallengeState {
   feedbackText: string;
 }
 
+export type DirectionDifficulty = 'easy' | 'medium' | 'hard';
+
+export interface DirectionErrorRecord {
+  id: string;
+  note1Id: string;
+  note2Id: string;
+  note1Name: string;
+  note2Name: string;
+  freq1: number;
+  freq2: number;
+  semitones: number;
+  direction: 'higher' | 'lower';
+  difficulty: DirectionDifficulty;
+  timestamp: number;
+}
+
 export interface DirectionChallengeState {
   notes: PianoNote[];
   direction: 'higher' | 'lower' | null;
+  difficulty: DirectionDifficulty;
   status: 'waiting' | 'correct' | 'wrong';
   score: number;
+  attempts: number;
   streak: number;
   feedbackText: string;
+  errorLog: DirectionErrorRecord[];
 }
 
 interface MusicProfessorProps {
@@ -96,6 +118,8 @@ interface MusicProfessorProps {
   onReplayDirectionInterval: () => void;
   onAnswerDirectionChallenge: (choice: 'higher' | 'lower') => void;
   onNextDirectionChallenge: () => void;
+  onDirectionDifficultyChange: (difficulty: DirectionDifficulty) => void;
+  onClearDirectionErrors: () => void;
 }
 
 const SCALE_LABELS = ['Do4', 'Re4', 'Mi4', 'Fa4', 'Sol4', 'La4', 'Si4', 'Do5'];
@@ -145,7 +169,73 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
   onReplayDirectionInterval,
   onAnswerDirectionChallenge,
   onNextDirectionChallenge,
+  onDirectionDifficultyChange,
+  onClearDirectionErrors,
 }) => {
+  const [showErrorAnalysis, setShowErrorAnalysis] = React.useState(false);
+
+  const errorAnalysis = React.useMemo(() => {
+    const log = directionChallenge.errorLog;
+    const bands = [
+      { id: 'low', label: 'Graves', rangeLabel: '260–350 Hz (Do4–Fa4)', min: 0, max: 350, count: 0 },
+      { id: 'low-mid', label: 'Medios-bajos', rangeLabel: '350–495 Hz (Fa#4–Si4)', min: 350, max: 495, count: 0 },
+      { id: 'high-mid', label: 'Medios-altos', rangeLabel: '495–700 Hz (Do5–Fa5)', min: 495, max: 700, count: 0 },
+      { id: 'high', label: 'Agudos', rangeLabel: '700–990 Hz (Fa#5–Si5)', min: 700, max: Infinity, count: 0 },
+    ];
+
+    const distanceMap = new Map<number, number>();
+    const pairMap = new Map<string, { label: string; hzText: string; count: number }>();
+    let higherErrors = 0;
+    let lowerErrors = 0;
+
+    for (const err of log) {
+      const avgFreq = (err.freq1 + err.freq2) / 2;
+      const band = bands.find((b) => avgFreq >= b.min && avgFreq < b.max) ?? bands[bands.length - 1];
+      band.count += 1;
+
+      distanceMap.set(err.semitones, (distanceMap.get(err.semitones) ?? 0) + 1);
+
+      const pairKey = `${err.note1Id}->${err.note2Id}`;
+      const existing = pairMap.get(pairKey);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        pairMap.set(pairKey, {
+          label: `${err.note1Name} → ${err.note2Name}`,
+          hzText: `${err.freq1.toFixed(1)} / ${err.freq2.toFixed(1)} Hz`,
+          count: 1,
+        });
+      }
+
+      if (err.direction === 'higher') higherErrors += 1;
+      else lowerErrors += 1;
+    }
+
+    const sortedBands = [...bands].sort((a, b) => b.count - a.count);
+    const worstBand = log.length > 0 && sortedBands[0].count > 0 ? sortedBands[0] : null;
+    const maxBandCount = Math.max(1, ...bands.map((b) => b.count));
+
+    const topDistances = Array.from(distanceMap.entries())
+      .map(([semitones, count]) => ({ semitones, count }))
+      .sort((a, b) => b.count - a.count || a.semitones - b.semitones)
+      .slice(0, 3);
+
+    const topPairs = Array.from(pairMap.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 4);
+
+    return {
+      total: log.length,
+      bands,
+      worstBand,
+      maxBandCount,
+      topDistances,
+      topPairs,
+      higherErrors,
+      lowerErrors,
+    };
+  }, [directionChallenge.errorLog]);
+
   const currentLessonMeta =
     THEORY_LESSONS.find((item) => item.id === lesson.lessonId) ?? THEORY_LESSONS[0];
 
@@ -481,7 +571,13 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
                       : isStepEarLesson
                         ? `Aciertos: ${stepChallenge.score} · Racha: ${stepChallenge.streak}`
                         : isDirectionEarLesson
-                          ? `Aciertos: ${directionChallenge.score} · Racha: ${directionChallenge.streak}`
+                          ? `Aciertos: ${directionChallenge.score} · Racha: ${directionChallenge.streak} · Precisión: ${
+                              directionChallenge.attempts > 0
+                                ? `${Math.round(
+                                    (directionChallenge.score / directionChallenge.attempts) * 100
+                                  )}%`
+                                : '—'
+                            }`
                           : lessonInfo.stepLabel}
                   </span>
                 </div>
@@ -781,8 +877,53 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
               {/* Lesson 11: Reto de Oído (¿Más alta o más baja?) */}
               {isDirectionEarLesson && (
                 <div className="flex flex-col gap-2.5 pt-0.5">
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    Escucha dos notas al azar en secuencia e identifica si la segunda suena más alta o más baja que la primera.
+                  {/* Difficulty Selector */}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-medium text-slate-400">
+                      Dificultad
+                    </span>
+                    <div
+                      role="group"
+                      aria-label="Nivel de dificultad de la Lección 11"
+                      className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#070a10] border border-slate-800/90"
+                    >
+                      {(
+                        [
+                          { id: 'easy', label: 'Fácil' },
+                          { id: 'medium', label: 'Medio' },
+                          { id: 'hard', label: 'Difícil' },
+                        ] as const
+                      ).map((level) => {
+                        const active = directionChallenge.difficulty === level.id;
+                        return (
+                          <button
+                            key={level.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => onDirectionDifficultyChange(level.id)}
+                            className={`h-7 px-2.5 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-cyan-400 ${
+                              active
+                                ? level.id === 'hard'
+                                  ? 'bg-rose-500/20 text-rose-200 border border-rose-400/50'
+                                  : level.id === 'medium'
+                                    ? 'bg-amber-500/20 text-amber-200 border border-amber-400/50'
+                                    : 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/50'
+                                : 'text-slate-400 border border-transparent hover:text-slate-200'
+                            }`}
+                          >
+                            {level.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-400 leading-snug">
+                    {directionChallenge.difficulty === 'easy'
+                      ? 'Notas muy separadas (7 a 18 semitonos).'
+                      : directionChallenge.difficulty === 'medium'
+                        ? 'Tonos cercanos (2 a 5 semitonos).'
+                        : 'Notas casi iguales (1 semitono de distancia).'}
                   </p>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -831,23 +972,43 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
             </div>
 
             {/* Footer Actions */}
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
               {isAnyEarLesson ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={
-                      isDirectionEarLesson
-                        ? onReplayDirectionInterval
-                        : isStepEarLesson
-                          ? onReplayStepInterval
-                          : onReplayEarInterval
-                    }
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#141c2b] border border-cyan-500/50 text-xs font-medium text-cyan-200 hover:bg-cyan-500/15 hover:border-cyan-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Escuchar de nuevo</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={
+                        isDirectionEarLesson
+                          ? onReplayDirectionInterval
+                          : isStepEarLesson
+                            ? onReplayStepInterval
+                            : onReplayEarInterval
+                      }
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#141c2b] border border-cyan-500/50 text-xs font-medium text-cyan-200 hover:bg-cyan-500/15 hover:border-cyan-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Escuchar</span>
+                    </button>
+
+                    {isDirectionEarLesson && (
+                      <button
+                        type="button"
+                        aria-expanded={showErrorAnalysis}
+                        onClick={() => setShowErrorAnalysis((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                          showErrorAnalysis
+                            ? 'bg-rose-500/20 border-rose-400/60 text-rose-100'
+                            : 'bg-[#141c2b] border-slate-700/80 text-slate-200 hover:border-rose-400/60 hover:text-rose-200'
+                        }`}
+                      >
+                        <BarChart3 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          Análisis{errorAnalysis.total > 0 ? ` (${errorAnalysis.total})` : ''}
+                        </span>
+                      </button>
+                    )}
+                  </div>
 
                   <button
                     type="button"
@@ -895,6 +1056,161 @@ export const MusicProfessor: React.FC<MusicProfessorProps> = ({
               )}
             </div>
           </div>
+
+          {/* Expandable Error Analysis Panel for Lesson 11 */}
+          {isDirectionEarLesson && showErrorAnalysis && (
+            <div className="lg:col-span-12 rounded-xl bg-[#0a0f18] border border-slate-800/90 p-4 flex flex-col gap-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800/80">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <h3 className="font-[var(--font-display)] text-sm font-semibold text-slate-100">
+                    Análisis de errores · Lección 11
+                  </h3>
+                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-xs text-slate-400">
+                    {errorAnalysis.total} {errorAnalysis.total === 1 ? 'error registrado' : 'errores registrados'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {errorAnalysis.total > 0 && (
+                    <button
+                      type="button"
+                      onClick={onClearDirectionErrors}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#141c2b] border border-slate-700/80 text-xs font-medium text-slate-300 hover:border-rose-400/60 hover:text-rose-200 transition-colors cursor-pointer whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Limpiar registro</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowErrorAnalysis(false)}
+                    aria-label="Cerrar análisis de errores"
+                    className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#141c2b] border border-slate-700/80 text-slate-300 hover:text-slate-100 hover:border-slate-500 transition-colors cursor-pointer"
+                  >
+                    <X className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              {errorAnalysis.total === 0 ? (
+                <p className="text-xs text-slate-400 py-2">
+                  Aún no hay errores registrados en la Lección 11. Cuando falles una respuesta se
+                  guardará aquí para identificar qué rango de frecuencias te resulta más difícil.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                  {/* Frequency Bands Breakdown */}
+                  <div className="lg:col-span-6 flex flex-col gap-2.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-200">
+                        Errores por rango de frecuencias
+                      </span>
+                      {errorAnalysis.worstBand && (
+                        <span className="text-[11px] font-mono text-rose-300">
+                          Más problemático: {errorAnalysis.worstBand.label}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      {errorAnalysis.bands.map((band) => {
+                        const pct = Math.round((band.count / errorAnalysis.total) * 100);
+                        const barWidth = (band.count / errorAnalysis.maxBandCount) * 100;
+                        const isWorst =
+                          errorAnalysis.worstBand?.id === band.id && band.count > 0;
+                        return (
+                          <div key={band.id} className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className={isWorst ? 'text-rose-200 font-semibold' : 'text-slate-300'}>
+                                {band.label}{' '}
+                                <span className="text-[11px] font-mono text-slate-500">
+                                  ({band.rangeLabel})
+                                </span>
+                              </span>
+                              <span className="font-mono tabular-nums text-[11px] text-slate-300 shrink-0">
+                                {band.count} · {pct}%
+                              </span>
+                            </div>
+                            <div className="h-2 rounded-full bg-slate-800/80 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${
+                                  isWorst ? 'bg-rose-400' : 'bg-cyan-500/70'
+                                }`}
+                                style={{ width: `${barWidth}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Repeated Patterns: Semitones, Direction, and Specific Pairs */}
+                  <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="flex flex-col gap-2">
+                      <span className="text-xs font-semibold text-slate-200">
+                        Distancias más falladas
+                      </span>
+                      <div className="flex flex-col gap-1.5 text-xs">
+                        {errorAnalysis.topDistances.map((item) => (
+                          <div
+                            key={item.semitones}
+                            className="flex items-center justify-between gap-2 py-1 border-b border-slate-800/60"
+                          >
+                            <span className="text-slate-300">
+                              {item.semitones} semitono{item.semitones === 1 ? '' : 's'}
+                            </span>
+                            <span className="font-mono tabular-nums text-amber-300">
+                              {item.count} {item.count === 1 ? 'vez' : 'veces'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="pt-2">
+                        <span className="text-xs font-semibold text-slate-200 block mb-1.5">
+                          Dirección más fallada
+                        </span>
+                        <div className="flex items-center gap-4 text-xs font-mono tabular-nums">
+                          <span className="text-emerald-300">
+                            ↑ Alta: {errorAnalysis.higherErrors}
+                          </span>
+                          <span className="text-cyan-300">
+                            ↓ Baja: {errorAnalysis.lowerErrors}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <span className="text-xs font-semibold text-slate-200">
+                        Pares más repetidos
+                      </span>
+                      <div className="flex flex-col gap-1.5 text-xs">
+                        {errorAnalysis.topPairs.map((pair) => (
+                          <div
+                            key={pair.label}
+                            className="flex items-start justify-between gap-2 py-1 border-b border-slate-800/60"
+                          >
+                            <div className="flex flex-col">
+                              <span className="text-slate-200 font-medium">{pair.label}</span>
+                              <span className="font-mono tabular-nums text-[10.5px] text-slate-500">
+                                {pair.hzText}
+                              </span>
+                            </div>
+                            <span className="font-mono tabular-nums text-rose-300 shrink-0">
+                              ×{pair.count}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </section>
